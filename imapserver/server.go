@@ -3223,9 +3223,35 @@ func (c *conn) cmdSelectExamine(isselect bool, tag, cmd string, p *parser) {
 	name = xcheckmailboxname(name, true)
 
 	var mb store.Mailbox
+	// Message changes for this mailbox that are still queued for us are already part
+	// of the state we read below, so we drop them. Removals must still be marked as
+	// seen, which we do after releasing the account lock.
+	var dropped []store.Change
+	defer func() {
+		for _, ch := range dropped {
+			if rm, ok := ch.(store.ChangeRemoveUIDs); ok {
+				c.comm.RemovalSeen(rm)
+			}
+		}
+	}()
 	c.account.WithRLock(func() {
 		c.xdbread(func(tx *bstore.Tx) {
 			mb = c.xmailbox(tx, name, "")
+
+			// Changes are broadcast while holding the account write lock, so under our read
+			// lock, the queued changes and the database are consistent: every queued message
+			// change for this mailbox is already reflected in what we read.
+			dropped = c.comm.Remove(func(change store.Change) bool {
+				switch ch := change.(type) {
+				case store.ChangeAddUID:
+					return ch.MailboxID == mb.ID
+				case store.ChangeRemoveUIDs:
+					return ch.MailboxID == mb.ID
+				case store.ChangeFlags:
+					return ch.MailboxID == mb.ID
+				}
+				return false
+			})
 
 			var firstUnseen msgseq = 0
 

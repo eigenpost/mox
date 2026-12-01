@@ -83,3 +83,65 @@ func testSelectExamine(t *testing.T, examine, uidonly bool) {
 	tc.xuntagged(uclosed, uflags, upermflags, uexists1, uuidval1, uuidnext2, ulist)
 	tc.xcodeWord(okcode)
 }
+
+func TestSelectAfterChanges(t *testing.T) {
+	testSelectAfterChanges(t, "select", false)
+	testSelectAfterChanges(t, "examine", false)
+	testSelectAfterChanges(t, "select", true)
+	testSelectAfterChanges(t, "qresync", false)
+	testSelectAfterChanges(t, "qresync", true)
+}
+
+// Changes to the mailbox made by another connection while it is selected, and
+// then reselected, are already part of the SELECT/EXAMINE response. They must not
+// be applied again at the next command, which would see a UID it already has and
+// drop the connection.
+func testSelectAfterChanges(t *testing.T, cmd string, uidonly bool) {
+	defer mockUIDValidity()()
+	tc := start(t, uidonly)
+	defer tc.close()
+
+	tc2 := startNoSwitchboard(t, uidonly)
+	defer tc2.closeNoWait()
+
+	tc.login("mjl@mox.example", password0)
+	tc.client.Append("inbox", makeAppend(exampleMsg))
+	tc2.login("mjl@mox.example", password0)
+	if cmd == "qresync" {
+		tc2.client.Enable(imapclient.CapQresync)
+	}
+	tc2.client.Select("inbox")
+
+	// A delivery, a flag change and an expunge, all while tc2 has inbox selected.
+	tc.client.Append("inbox", makeAppend(exampleMsg))
+	tc.client.Append("inbox", makeAppend(exampleMsg))
+	tc.client.Select("inbox")
+	tc.client.UIDStoreFlagsAdd("2", true, `\Seen`)
+	tc.client.UIDStoreFlagsAdd("1", true, `\Deleted`)
+	tc.client.Expunge()
+
+	if cmd == "qresync" {
+		// The expunge is reported once, as part of the select.
+		tc2.transactf("ok", "select inbox (qresync (1 1))")
+		tc2.xuntaggedOpt(false, imapclient.UntaggedExists(2), imapclient.UntaggedVanished{Earlier: true, UIDs: xparseNumSet("1")})
+	} else {
+		tc2.transactf("ok", "%s inbox", cmd)
+		tc2.xuntaggedOpt(false, imapclient.UntaggedExists(2))
+	}
+
+	// Nothing left to report, and the connection stays up.
+	tc2.transactf("ok", "noop")
+	tc2.xuntagged()
+	tc2.transactf("ok", "uid fetch 2:3 flags")
+	if cmd != "qresync" {
+		tc2.xuntagged(
+			tc2.untaggedFetch(1, 2, imapclient.FetchFlags{`\Seen`}),
+			tc2.untaggedFetch(2, 3, imapclient.FetchFlags(nil)),
+		)
+	}
+
+	// Changes made after the reselect are still reported.
+	tc.client.Append("inbox", makeAppend(exampleMsg))
+	tc2.transactf("ok", "noop")
+	tc2.xuntaggedOpt(false, imapclient.UntaggedExists(3))
+}

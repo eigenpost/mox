@@ -547,6 +547,24 @@ func (c *Comm) Get() (overflow bool, changes []Change) {
 	return
 }
 
+// Remove takes the pending changes for which fn returns true out of the queue and
+// returns them, leaving the other pending changes, and the overflow state, in
+// place. For returned ChangeRemoveUIDs, the caller must still call RemovalSeen.
+func (c *Comm) Remove(fn func(Change) bool) (removed []Change) {
+	c.Lock()
+	defer c.Unlock()
+	var keep []Change
+	for _, ch := range c.changes {
+		if fn(ch) {
+			removed = append(removed, ch)
+		} else {
+			keep = append(keep, ch)
+		}
+	}
+	c.changes = keep
+	return removed
+}
+
 // RemovalSeen must be called by consumers when they have applied the removal to
 // their session. The switchboard tracks references of expunged messages, and
 // removes/cleans the message up when the last reference is gone.
