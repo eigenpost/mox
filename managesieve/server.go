@@ -75,11 +75,13 @@ func init() {
 
 func limitersInit() {
 	mox.LimitersInit()
+	// The same limits as IMAP: a webmail serving many users connects from one
+	// IP, typically with a connection per request.
 	limiterConnectionrate = &ratelimit.Limiter{
 		WindowLimits: []ratelimit.WindowLimit{
 			{
 				Window: time.Minute,
-				Limits: [...]int64{60, 180, 540},
+				Limits: [...]int64{300, 900, 2700},
 			},
 		},
 	}
@@ -87,7 +89,7 @@ func limitersInit() {
 		WindowLimits: []ratelimit.WindowLimit{
 			{
 				Window: time.Duration(math.MaxInt64), // All of time.
-				Limits: [...]int64{10, 30, 90},
+				Limits: [...]int64{30, 90, 270},
 			},
 		},
 	}
@@ -102,6 +104,10 @@ const (
 )
 
 var errIO = errors.New("io error")
+
+// errLogout ends the connection after LOGOUT's OK, which is the last thing the
+// server sends, RFC 5804 section 2.3.
+var errLogout = errors.New("logout")
 
 // response is a NO or BYE response, raised with panic and handled by the command
 // loop.
@@ -250,7 +256,7 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, n
 		}
 
 		x := recover()
-		if x == nil {
+		if x == nil || x == errLogout {
 			c.log.Info("connection closed")
 		} else if err, ok := x.(error); ok && (errors.Is(err, errIO) || mlog.IsClosed(err)) {
 			c.log.Infox("connection closed", err)
@@ -323,6 +329,10 @@ func (c *conn) command() {
 				panic(r)
 			}
 			return
+		}
+		if x == errLogout {
+			metricCommands.WithLabelValues(cmd, result).Observe(float64(time.Since(start)) / float64(time.Second))
+			panic(x)
 		}
 		if err, ok := x.(error); ok && (errors.Is(err, errIO) || mlog.IsClosed(err)) {
 			metricCommands.WithLabelValues(cmd, "ioerror").Observe(float64(time.Since(start)) / float64(time.Second))
@@ -638,7 +648,7 @@ func (c *conn) cmdCapability() {
 func (c *conn) cmdLogout() {
 	c.xend()
 	c.xwriteResponse("OK", "", "bye")
-	panic(response{"BYE", "", "logout"})
+	panic(errLogout)
 }
 
 func (c *conn) cmdNoop() {

@@ -283,6 +283,10 @@ func TestTranscript(t *testing.T) {
 	tc.cmd(`STARTTLS`, `NO "already authenticated"`)
 
 	tc.cmd(`LOGOUT`, `OK "bye"`)
+	// Nothing follows LOGOUT's OK: the server closes the connection.
+	if rest, err := tc.br.ReadString('\n'); err != io.EOF {
+		t.Fatalf("after logout: read %q, %v, want EOF", rest, err)
+	}
 	tc.close()
 }
 
