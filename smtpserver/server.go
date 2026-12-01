@@ -3538,6 +3538,8 @@ func (c *conn) deliver(ctx context.Context, recvHdrFor func(string) string, msgW
 		var nerr int       // Number of non-quota errors.
 		var nfull int      // Number of failed deliveries due to over quota.
 		var ndelivered int // Number delivered to account.
+		var nrejected int  // Number rejected by a Sieve script.
+		var rejectReason string
 		for _, a := range la {
 			// Don't deliver to recipient that was explicitly present in SMTP transaction, or
 			// is sending the message to an alias they are member of.
@@ -3545,9 +3547,39 @@ func (c *conn) deliver(ctx context.Context, recvHdrFor func(string) string, msgW
 				continue
 			}
 
+			// The account's Sieve script, if any, decides where the message is stored.
+			// Not for messages accepted to the rejects mailbox, they are junk.
+			st := sieveTx{
+				mailFrom:   *c.mailFrom,
+				rcptTo:     rcpt.Addr,
+				has8bit:    msgWriter.Has8bit,
+				smtputf8:   c.msgsmtputf8,
+				requireTLS: c.requireTLS,
+				recvHdr:    recvHdrFor(rcpt.Addr.String()),
+				dataFile:   dataFile,
+			}
+			var sres sieveResult
+			mailbox := a.mailbox
+
 			var delivered bool
 			a.d.acc.WithWLock(func() {
-				if err := a.d.acc.DeliverMailbox(log, a.mailbox, a.d.m, dataFile); err != nil {
+				var err error
+				if !a.d.m.IsReject {
+					sres = sieveDeliver(ctx, log, &a, st)
+				}
+				if sres.handled {
+					if sres.reject {
+						return
+					}
+					err = sres.err
+					mailbox = ""
+					if len(sres.mailboxes) > 0 {
+						mailbox = sres.mailboxes[0]
+					}
+				} else {
+					err = a.d.acc.DeliverMailbox(log, a.mailbox, a.d.m, dataFile)
+				}
+				if err != nil {
 					log.Errorx("delivering", err)
 					metricDelivery.WithLabelValues("delivererror", a0.reason).Inc()
 					if errors.Is(err, store.ErrOverQuota) {
@@ -3571,23 +3603,44 @@ func (c *conn) deliver(ctx context.Context, recvHdrFor func(string) string, msgW
 				}
 			})
 
+			if sres.reject {
+				log.Info("incoming message rejected by sieve script")
+				metricDelivery.WithLabelValues("reject", "sieve").Inc()
+				nrejected++
+				rejectReason = sres.rejectReason
+				continue
+			}
+			if len(sres.outgoing) > 0 {
+				sieveQueue(ctx, log, a.d.acc, st, sres.outgoing)
+			}
+
 			// Pass delivered messages to queue for DSN processing and/or hooks.
-			if delivered {
+			if delivered && mailbox != "" {
 				mr := store.FileMsgReader(a.d.m.MsgPrefix, dataFile)
 				part, err := a.d.m.LoadPart(mr)
 				if err != nil {
 					log.Errorx("loading parsed part for evaluating webhook", err)
 				} else {
-					err = queue.Incoming(context.Background(), log, a.d.acc, messageID, *a.d.m, part, a.mailbox)
+					err = queue.Incoming(context.Background(), log, a.d.acc, messageID, *a.d.m, part, mailbox)
 					log.Check(err, "queueing webhook for incoming delivery")
 				}
-			} else if nerr > 0 && ndelivered == 0 {
+			} else if !delivered && nerr > 0 && ndelivered == 0 {
 				// Don't continue if we had an error and haven't delivered yet. If we only had
 				// quota-related errors, we keep trying for an account to deliver to.
 				break
 			}
 		}
-		if ndelivered == 0 && (nerr > 0 || nfull > 0) {
+		if ndelivered == 0 && nrejected > 0 && nerr == 0 && nfull == 0 {
+			// Refused by the recipient's Sieve script, with its reason, RFC 5429 section 2.1.
+			reason := strings.Join(strings.Fields(rejectReason), " ")
+			if len(reason) > 200 {
+				reason = reason[:200]
+			}
+			if reason == "" {
+				reason = "message rejected by recipient"
+			}
+			addError(rcpt, smtp.C550MailboxUnavail, smtp.SePol7DeliveryUnauth1, true, reason)
+		} else if ndelivered == 0 && (nerr > 0 || nfull > 0) {
 			if nerr == 0 {
 				addError(rcpt, smtp.C452StorageFull, smtp.SeMailbox2Full2, true, "account storage full")
 			} else {

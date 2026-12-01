@@ -24,6 +24,7 @@ const (
 	Import           Panic = "import"
 	Serve            Panic = "serve"
 	Imapserver       Panic = "imapserver"
+	Managesieve      Panic = "managesieve"
 	Dmarcdb          Panic = "dmarcdb"
 	Mtastsdb         Panic = "mtastsdb"
 	Queue            Panic = "queue"
@@ -53,6 +54,7 @@ func init() {
 		Import,
 		Serve,
 		Imapserver,
+		Managesieve,
 		Mtastsdb,
 		Queue,
 		Smtpclient,

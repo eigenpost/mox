@@ -324,6 +324,20 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# technique for Delta Chat. (optional)
 				EnabledOnHTTPS: false
 
+			# ManageSieve (RFC 5804) for managing the Sieve scripts that filter incoming email
+			# at delivery, by email applications. Starts out in plain text, upgraded to TLS
+			# with the STARTTLS command. Requires a TLS config unless NoRequireSTARTTLS is
+			# set. (optional)
+			ManageSieve:
+				Enabled: false
+
+				# Default 4190. (optional)
+				Port: 0
+
+				# Allow authentication without TLS. Enable this only when the connection is
+				# otherwise encrypted (e.g. through a VPN). (optional)
+				NoRequireSTARTTLS: false
+
 			# Account web interface, for email users wanting to change their accounts, e.g.
 			# set new password, set new delivery rulesets. Default path is /. (optional)
 			AccountHTTP:

@@ -9,6 +9,7 @@ import (
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/http"
 	"github.com/mjl-/mox/imapserver"
+	"github.com/mjl-/mox/managesieve"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/mtastsdb"
@@ -56,6 +57,7 @@ func shutdown(log mlog.Log) {
 func start(mtastsdbRefresher, sendDMARCReports, sendTLSReports, skipForkExec bool) error {
 	smtpserver.Listen()
 	imapserver.Listen()
+	managesieve.Listen()
 	http.Listen()
 
 	if !skipForkExec {
@@ -102,6 +104,7 @@ func start(mtastsdbRefresher, sendDMARCReports, sendTLSReports, skipForkExec boo
 	store.StartAuthCache()
 	smtpserver.Serve()
 	imapserver.Serve()
+	managesieve.Serve()
 	http.Serve()
 
 	go func() {

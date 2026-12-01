@@ -265,26 +265,26 @@ https://www.iana.org/assignments/message-headers/message-headers.xhtml
 8058	?	-	Signaling One-Click Functionality for List Email Headers
 
 # Sieve
-3028	Roadmap	Obs	(RFC 5228) Sieve: A Mail Filtering Language
-5228	Roadmap	-	Sieve: An Email Filtering Language
-5804	Roadmap	-	A Protocol for Remotely Managing Sieve Scripts
+3028	Yes	Obs	(RFC 5228) Sieve: A Mail Filtering Language
+5228	Yes	-	Sieve: An Email Filtering Language
+5804	Yes	-	A Protocol for Remotely Managing Sieve Scripts
 
-3894	No	-	Sieve Extension: Copying Without Side Effects
-5173	No	-	Sieve Email Filtering: Body Extension
+3894	Yes	-	Sieve Extension: Copying Without Side Effects
+5173	Yes	-	Sieve Email Filtering: Body Extension
 5183	Roadmap	-	Sieve Email Filtering: Environment Extension
-5229	Roadmap	-	Sieve Email Filtering: Variables Extension
-5230	Roadmap	-	Sieve Email Filtering: Vacation Extension
-5231	Roadmap	-	Sieve Email Filtering: Relational Extension
-5232	Roadmap	-	Sieve Email Filtering: Imap4flags Extension
+5229	Yes	-	Sieve Email Filtering: Variables Extension
+5230	Yes	-	Sieve Email Filtering: Vacation Extension
+5231	Yes	-	Sieve Email Filtering: Relational Extension
+5232	Yes	-	Sieve Email Filtering: Imap4flags Extension
 5233	Roadmap	-	Sieve Email Filtering: Subaddress Extension
 5235	No	-	Sieve Email Filtering: Spamtest and Virustest Extensions
-5260	No	-	Sieve Email Filtering: Date and Index Extensions
+5260	Partial	-	Sieve Email Filtering: Date and Index Extensions
 5293	No	-	Sieve Email Filtering: Editheader Extension
-5429	Roadmap	-	Sieve Email Filtering: Reject and Extended Reject Extensions
+5429	Partial	-	Sieve Email Filtering: Reject and Extended Reject Extensions
 5435	No	-	Sieve Email Filtering: Extension for Notifications
 5437	No	-	Sieve Notification Mechanism: Extensible Messaging and Presence Protocol (XMPP)
 5463	Roadmap	-	Sieve Email Filtering:  Ihave Extension
-5490	No	-	The Sieve Mail-Filtering Language -- Extensions for Checking Mailbox Status and Accessing Mailbox Metadata
+5490	Partial	-	The Sieve Mail-Filtering Language -- Extensions for Checking Mailbox Status and Accessing Mailbox Metadata
 5703	No	-	Sieve Email Filtering: MIME Part Tests, Iteration, Extraction, Replacement, and Enclosure
 5784	No	-	Sieve Email Filtering:  Sieves and Display Directives in XML
 6131	?	-	Sieve Vacation Extension: "Seconds" Parameter
@@ -295,7 +295,7 @@ https://www.iana.org/assignments/message-headers/message-headers.xhtml
 8580	No	-	Sieve Extension: File Carbon Copy (FCC)
 9042	No	-	Sieve Email Filtering: Delivery by MAILBOXID
 
-3431	Roadmap	Obs	(RFC 5231) Relational Extension
+3431	Yes	Obs	(RFC 5231) Relational Extension
 3598	Roadmap	Obs	(RFC 5233) Subaddress Extension
 3685	No	Obs	(RFC 5235) Spamtest and VirusTest Extensions
 

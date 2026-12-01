@@ -930,6 +930,8 @@ var DBTypes = []any{
 	RulesetNoMailbox{},
 	Annotation{},
 	MessageErase{},
+	SieveScript{},
+	SieveVacationSent{},
 }
 
 // Account holds the information about a user, includings mailboxes, messages, imap subscriptions.
