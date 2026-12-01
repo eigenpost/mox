@@ -2230,6 +2230,15 @@ func (c *conn) cmdData(p *parser) {
 		if err != nil {
 			c.log.Infox("reverse-forward lookup", err, slog.Any("remoteip", c.remoteIP))
 		}
+		if Localserve && c.remoteIP.IsLoopback() && iprevStatus != iprev.StatusPass {
+			// In localserve the queue delivers everything, a Sieve vacation reply
+			// included, back through this listener from the loopback address. Whether
+			// 127.0.0.1 and localhost resolve through DNS depends on the network
+			// environment, as with the MX check below, so without this its own mail
+			// would be judged junk on some machines and accepted on others.
+			c.log.Debug("localserve: loopback delivery passes iprev", slog.Any("lookup", iprevStatus))
+			iprevStatus = iprev.StatusPass
+		}
 		c.log.Debug("dns iprev check", slog.Any("addr", c.remoteIP), slog.Any("status", iprevStatus))
 		var name string
 		if revName != "" {
