@@ -53,6 +53,7 @@ const (
 	CapMultiSearch         Capability = "MULTISEARCH"        // ../rfc/7377:187
 	CapNotify              Capability = "NOTIFY"             // ../rfc/5465:195
 	CapUIDOnly             Capability = "UIDONLY"            // ../rfc/9586:129
+	CapSort                Capability = "SORT"               // ../rfc/5256:175
 )
 
 // Status is the tagged final result of a command.
@@ -388,6 +389,17 @@ type UntaggedSearch []uint32
 
 type UntaggedSearchModSeq struct {
 	// ../rfc/7162:1101
+
+	Nums   []uint32
+	ModSeq int64
+}
+
+// UntaggedSort holds message sequence numbers or UIDs, in the requested sort
+// order, as returned by SORT or UID SORT.
+type UntaggedSort []uint32
+
+type UntaggedSortModSeq struct {
+	// ../rfc/7162:1195
 
 	Nums   []uint32
 	ModSeq int64

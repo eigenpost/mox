@@ -592,6 +592,25 @@ func (p *Proto) xuntagged() Untagged {
 		p.xcrlf()
 		return r
 
+	case "SORT":
+		// ../rfc/5256:779
+		var nums []uint32
+		for p.space() {
+			// ../rfc/7162:2568
+			if p.take('(') {
+				p.xtake("MODSEQ")
+				p.xspace()
+				modseq := p.xint64()
+				p.xtake(")")
+				p.xcrlf()
+				return UntaggedSortModSeq{nums, modseq}
+			}
+			nums = append(nums, p.xnzuint32())
+		}
+		r := UntaggedSort(nums)
+		p.xcrlf()
+		return r
+
 	case "ESEARCH":
 		r := p.xesearchResponse()
 		p.xcrlf()

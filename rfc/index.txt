@@ -201,7 +201,7 @@ https://www.iana.org/assignments/message-headers/message-headers.xhtml
 5162	Yes	Obs	(RFC 7162) IMAP4 Extensions for Quick Mailbox Resynchronization
 5182	Yes	-	IMAP Extension for Referencing the Last SEARCH Result
 5255	No	-	Internet Message Access Protocol Internationalization
-5256	Roadmap	-	Internet Message Access Protocol - SORT and THREAD Extensions
+5256	Partial	-	Internet Message Access Protocol - SORT and THREAD Extensions
 5257	No	-	Internet Message Access Protocol - ANNOTATE Extension
 5258	Yes	-	Internet Message Access Protocol version 4 - LIST Command Extensions
 5259	No	-	Internet Message Access Protocol - CONVERT Extension

@@ -54,6 +54,8 @@ func FuzzServer(f *testing.F) {
 		"copy 1 Trash",
 		"move 1 Trash",
 		"search 1 all",
+		"sort (subject reverse date) utf-8 all",
+		"uid sort (arrival) us-ascii 1:*",
 	}
 	for _, cmd := range seed {
 		const tag = "x "

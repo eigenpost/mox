@@ -185,6 +185,7 @@ var serverCapabilities = strings.Join([]string{
 	"MULTISEARCH",                     // ../rfc/7377:187
 	"NOTIFY",                          // ../rfc/5465:195
 	"UIDONLY",                         // ../rfc/9586:127
+	"SORT",                            // ../rfc/5256:175
 	// "COMPRESS=DEFLATE", // ../rfc/4978, disabled for interoperability issues: The flate reader (inflate) still blocks on partial flushes, preventing progress.
 }, " ")
 
@@ -290,12 +291,12 @@ var (
 	commandsStateAny              = stateCommands("capability", "noop", "logout", "id")
 	commandsStateNotAuthenticated = stateCommands("starttls", "authenticate", "login")
 	commandsStateAuthenticated    = stateCommands("enable", "select", "examine", "create", "delete", "rename", "subscribe", "unsubscribe", "list", "namespace", "status", "append", "idle", "lsub", "getquotaroot", "getquota", "getmetadata", "setmetadata", "compress", "esearch", "notify")
-	commandsStateSelected         = stateCommands("close", "unselect", "expunge", "search", "fetch", "store", "copy", "move", "uid expunge", "uid search", "uid fetch", "uid store", "uid copy", "uid move", "replace", "uid replace", "esearch")
+	commandsStateSelected         = stateCommands("close", "unselect", "expunge", "search", "fetch", "store", "copy", "move", "uid expunge", "uid search", "uid fetch", "uid store", "uid copy", "uid move", "replace", "uid replace", "esearch", "sort", "uid sort")
 )
 
 // Commands that use sequence numbers. Cannot be used when UIDONLY is enabled.
 // Commands like UID SEARCH have additional checks for some parameters.
-var commandsSequence = stateCommands("search", "fetch", "store", "copy", "move", "replace")
+var commandsSequence = stateCommands("search", "fetch", "store", "copy", "move", "replace", "sort")
 
 var commands = map[string]func(c *conn, tag, cmd string, p *parser){
 	// Any state.
@@ -340,6 +341,8 @@ var commands = map[string]func(c *conn, tag, cmd string, p *parser){
 	"uid expunge": (*conn).cmdUIDExpunge,
 	"search":      (*conn).cmdSearch,
 	"uid search":  (*conn).cmdUIDSearch,
+	"sort":        (*conn).cmdSort,
+	"uid sort":    (*conn).cmdUIDSort,
 	"fetch":       (*conn).cmdFetch,
 	"uid fetch":   (*conn).cmdUIDFetch,
 	"store":       (*conn).cmdStore,
@@ -673,8 +676,8 @@ func (c *conn) xwriteresultf(format string, args ...any) {
 // write buffered tagged command response, but first write pending changes.
 func (c *conn) xbwriteresultf(format string, args ...any) {
 	switch c.cmd {
-	case "fetch", "store", "search":
-		// ../rfc/9051:5862 ../rfc/7162:2033
+	case "fetch", "store", "search", "sort":
+		// ../rfc/9051:5862 ../rfc/7162:2033 ../rfc/5256:242
 	case "select", "examine":
 		// We don't send changes before having confirmed opening the mailbox, to prevent
 		// clients from trying to interpret changes when it considers there isn't a

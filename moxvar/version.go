@@ -12,6 +12,14 @@ var Version string
 // VersionBare does not add a "+modifications", goversion or other suffix to the version.
 var VersionBare string
 
+// versionOverride, when set at link time, is used as version instead of the
+// module version from the build info. For builds from a source tree, such as a
+// docker build without the git history, that would otherwise only report
+// "(devel)". Set with:
+//
+//	go build -ldflags "-X github.com/mjl-/mox/moxvar.versionOverride=v0.0.15-example"
+var versionOverride string
+
 func init() {
 	Version = "(devel)"
 	VersionBare = "(devel)"
@@ -19,6 +27,12 @@ func init() {
 	defer func() {
 		Version += "-" + runtime.Version()
 	}()
+
+	if versionOverride != "" {
+		Version = versionOverride
+		VersionBare = versionOverride
+		return
+	}
 
 	buildInfo, ok := debug.ReadBuildInfo()
 	if !ok {

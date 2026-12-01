@@ -92,20 +92,10 @@ func (c *conn) cmdxSearch(isUID, isE bool, tag, cmd string, p *parser) {
 	// If UTF8=ACCEPT is enabled, we should not accept any charset. We are a bit more
 	// relaxed (reasonable?) and still allow US-ASCII and UTF-8. ../rfc/6855:198
 	if p.take(" CHARSET ") {
-		charset := strings.ToUpper(p.xastring())
-		if charset != "US-ASCII" && charset != "UTF-8" {
-			// ../rfc/3501:2771 ../rfc/9051:3836
-			xusercodeErrorf("BADCHARSET", "only US-ASCII and UTF-8 supported")
-		}
+		xcheckSearchCharset(p.xastring())
 	}
 	p.xspace()
-	sk := &searchKey{
-		searchKeys: []searchKey{*p.xsearchKey()},
-	}
-	for !p.empty() {
-		p.xspace()
-		sk.searchKeys = append(sk.searchKeys, *p.xsearchKey())
-	}
+	sk := p.xsearchProgram()
 
 	// Sequence set search program must be rejected with UIDONLY enabled. ../rfc/9586:220
 	if c.uidonly && sk.hasSequenceNumbers() {
@@ -117,44 +107,7 @@ func (c *conn) cmdxSearch(isUID, isE bool, tag, cmd string, p *parser) {
 		c.searchResult = []store.UID{}
 	}
 
-	// We gather word and not-word searches from the top-level, turn them
-	// into a WordSearch for a more efficient search.
-	// todo optimize: also gather them out of AND searches.
-	var textWords, textNotWords, bodyWords, bodyNotWords []string
-	n := 0
-	for _, xsk := range sk.searchKeys {
-		switch xsk.op {
-		case "BODY":
-			bodyWords = append(bodyWords, xsk.astring)
-			continue
-		case "TEXT":
-			textWords = append(textWords, xsk.astring)
-			continue
-		case "NOT":
-			switch xsk.searchKey.op {
-			case "BODY":
-				bodyNotWords = append(bodyNotWords, xsk.searchKey.astring)
-				continue
-			case "TEXT":
-				textNotWords = append(textNotWords, xsk.searchKey.astring)
-				continue
-			}
-		}
-		sk.searchKeys[n] = xsk
-		n++
-	}
-	// We may be left with an empty but non-nil sk.searchKeys, which is important for
-	// matching.
-	sk.searchKeys = sk.searchKeys[:n]
-	var bodySearch, textSearch *store.WordSearch
-	if len(bodyWords) > 0 || len(bodyNotWords) > 0 {
-		ws := store.PrepareWordSearch(bodyWords, bodyNotWords)
-		bodySearch = &ws
-	}
-	if len(textWords) > 0 || len(textNotWords) > 0 {
-		ws := store.PrepareWordSearch(textWords, textNotWords)
-		textSearch = &ws
-	}
+	bodySearch, textSearch := prepareWordSearches(sk)
 
 	// Note: we only hold the account rlock for verifying the mailbox at the start.
 	c.account.RLock()
@@ -594,6 +547,73 @@ func (c *conn) cmdxSearch(isUID, isE bool, tag, cmd string, p *parser) {
 	}
 
 	c.ok(tag, cmd)
+}
+
+// xcheckSearchCharset checks the charset of a search program, as used in SEARCH
+// and SORT. We only support US-ASCII and UTF-8, the charsets that must be
+// implemented.
+func xcheckSearchCharset(charset string) {
+	charset = strings.ToUpper(charset)
+	if charset != "US-ASCII" && charset != "UTF-8" {
+		// ../rfc/3501:2771 ../rfc/9051:3836 ../rfc/5256:192
+		xusercodeErrorf("BADCHARSET", "only US-ASCII and UTF-8 supported")
+	}
+}
+
+// xsearchProgram parses one or more space-separated search keys, until the end of
+// the command. The returned searchKey has the keys in searchKeys, an implicit
+// AND.
+func (p *parser) xsearchProgram() *searchKey {
+	sk := &searchKey{
+		searchKeys: []searchKey{*p.xsearchKey()},
+	}
+	for !p.empty() {
+		p.xspace()
+		sk.searchKeys = append(sk.searchKeys, *p.xsearchKey())
+	}
+	return sk
+}
+
+// prepareWordSearches takes the word and not-word searches out of the top-level
+// of sk, and turns them into a WordSearch for a more efficient search. Returned
+// searches are nil if there were no such keys.
+func prepareWordSearches(sk *searchKey) (bodySearch, textSearch *store.WordSearch) {
+	// todo optimize: also gather them out of AND searches.
+	var textWords, textNotWords, bodyWords, bodyNotWords []string
+	n := 0
+	for _, xsk := range sk.searchKeys {
+		switch xsk.op {
+		case "BODY":
+			bodyWords = append(bodyWords, xsk.astring)
+			continue
+		case "TEXT":
+			textWords = append(textWords, xsk.astring)
+			continue
+		case "NOT":
+			switch xsk.searchKey.op {
+			case "BODY":
+				bodyNotWords = append(bodyNotWords, xsk.searchKey.astring)
+				continue
+			case "TEXT":
+				textNotWords = append(textNotWords, xsk.searchKey.astring)
+				continue
+			}
+		}
+		sk.searchKeys[n] = xsk
+		n++
+	}
+	// We may be left with an empty but non-nil sk.searchKeys, which is important for
+	// matching.
+	sk.searchKeys = sk.searchKeys[:n]
+	if len(bodyWords) > 0 || len(bodyNotWords) > 0 {
+		ws := store.PrepareWordSearch(bodyWords, bodyNotWords)
+		bodySearch = &ws
+	}
+	if len(textWords) > 0 || len(textNotWords) > 0 {
+		ws := store.PrepareWordSearch(textWords, textNotWords)
+		textSearch = &ws
+	}
+	return
 }
 
 type search struct {
