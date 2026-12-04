@@ -195,6 +195,8 @@ type Listener struct {
 	WebmailHTTPS WebService `sconf:"optional" sconf-doc:"Webmail client, like WebmailHTTP, but for HTTPS. Requires a TLS config."`
 	WebAPIHTTP   WebService `sconf:"optional" sconf-doc:"Like WebAPIHTTP, but with plain HTTP, without TLS."`
 	WebAPIHTTPS  WebService `sconf:"optional" sconf-doc:"WebAPI, a simple HTTP/JSON-based API for email, with HTTPS (requires a TLS config). Default path is /webapi/."`
+	CalDAVHTTP   WebService `sconf:"optional" sconf-doc:"Like CalDAVHTTPS, but with plain HTTP, without TLS."`
+	CalDAVHTTPS  WebService `sconf:"optional" sconf-doc:"CalDAV, for calendar apps to keep an account's calendars in sync, signing in with an email address of the account and its password, with HTTPS (requires a TLS config). Default path is /dav/cal/. The port also answers /.well-known/caldav for discovery. Like autoconfig, CalDAV is served before WebHandlers, so a WebHandler forwarding a whole domain doesn't hide it."`
 	MetricsHTTP  struct {
 		Enabled bool
 		Port    int `sconf:"optional" sconf-doc:"Default 8010."`

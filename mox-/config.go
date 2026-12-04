@@ -929,6 +929,8 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 		l.WebmailHTTPS.Path = cleanPath("WebmailHTTPS", l.WebmailHTTPS.Enabled, l.WebmailHTTPS.Path)
 		l.WebAPIHTTP.Path = cleanPath("WebAPIHTTP", l.WebAPIHTTP.Enabled, l.WebAPIHTTP.Path)
 		l.WebAPIHTTPS.Path = cleanPath("WebAPIHTTPS", l.WebAPIHTTPS.Enabled, l.WebAPIHTTPS.Path)
+		l.CalDAVHTTP.Path = cleanPath("CalDAVHTTP", l.CalDAVHTTP.Enabled, l.CalDAVHTTP.Path)
+		l.CalDAVHTTPS.Path = cleanPath("CalDAVHTTPS", l.CalDAVHTTPS.Enabled, l.CalDAVHTTPS.Path)
 		c.Listeners[name] = l
 	}
 	if haveUnspecifiedSMTPListener {

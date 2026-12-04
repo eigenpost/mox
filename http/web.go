@@ -31,6 +31,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/mjl-/mox/autotls"
+	"github.com/mjl-/mox/caldavsrv"
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/imapserver"
@@ -724,6 +725,30 @@ func portServes(name string, l config.Listener) map[int]*serve {
 		handler := mox.SafeHeaders(http.StripPrefix(strings.TrimRight(path, "/"), webapisrv.NewServer(maxMsgSize, path, l.WebAPIHTTPS.Forwarded)))
 		srv.ServiceHandle("webapi", accountHostMatch, path, handler)
 		redirectToTrailingSlash(srv, accountHostMatch, "webapi", path)
+	}
+
+	// CalDAV is a protocol endpoint, like autoconfig: system handlers, so a
+	// WebHandler forwarding a whole domain (e.g. to another webmail) doesn't hide it
+	// from calendar apps.
+	caldavServe := func(https bool, ws config.WebService, defaultPort int) {
+		port := config.Port(ws.Port, defaultPort)
+		path := "/dav/cal/"
+		if ws.Path != "" {
+			path = ws.Path
+		}
+		kind := "caldav-http at " + path
+		if https {
+			kind = "caldav-https at " + path
+		}
+		srv := ensureServe(https, port, kind, false)
+		srv.SystemHandle("caldav", accountHostMatch, path, mox.SafeHeaders(caldavsrv.NewServer(path, ws.Forwarded)))
+		srv.SystemHandle("caldav-wellknown", accountHostMatch, "/.well-known/caldav", mox.SafeHeaders(caldavsrv.WellKnownHandler(path)))
+	}
+	if l.CalDAVHTTP.Enabled {
+		caldavServe(false, l.CalDAVHTTP, 80)
+	}
+	if l.CalDAVHTTPS.Enabled {
+		caldavServe(true, l.CalDAVHTTPS, 443)
 	}
 
 	if l.WebmailHTTP.Enabled {
