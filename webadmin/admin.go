@@ -67,6 +67,7 @@ import (
 	"github.com/mjl-/mox/store"
 	"github.com/mjl-/mox/tlsrpt"
 	"github.com/mjl-/mox/tlsrptdb"
+	"github.com/mjl-/mox/webapi"
 	"github.com/mjl-/mox/webauth"
 )
 
@@ -2051,6 +2052,77 @@ func (Admin) AccountLoginDisabledSave(ctx context.Context, accountName string, l
 
 	err = acc.SessionsClear(ctx, log)
 	xcheckf(ctx, err, "removing current sessions")
+}
+
+// xcheckaccount fails with a user error for an account that isn't configured.
+func xcheckaccount(ctx context.Context, accountName string) {
+	if _, ok := mox.Conf.Account(accountName); !ok {
+		xcheckuserf(ctx, errors.New("no such account"), "looking up account")
+	}
+}
+
+// AccountSuppressionList lists the addresses an account's outgoing mail isn't
+// delivered to, as the account's own SuppressionList does.
+func (Admin) AccountSuppressionList(ctx context.Context, accountName string) (suppressions []webapi.Suppression) {
+	xcheckaccount(ctx, accountName)
+	l, err := queue.SuppressionList(ctx, accountName)
+	xcheckf(ctx, err, "list suppressions")
+	return l
+}
+
+// AccountSuppressionRemove removes an address from an account's suppression
+// list, as the account's own SuppressionRemove does.
+func (Admin) AccountSuppressionRemove(ctx context.Context, accountName, address string) {
+	xcheckaccount(ctx, accountName)
+	addr, err := smtp.ParseAddress(address)
+	xcheckuserf(ctx, err, "parsing address")
+	err = queue.SuppressionRemove(ctx, accountName, addr.Path())
+	if err != nil && err == bstore.ErrAbsent {
+		xcheckuserf(ctx, err, "remove suppression")
+	}
+	xcheckf(ctx, err, "remove suppression")
+}
+
+// AccountJunkFilterSave saves an account's junk filter settings, as the
+// account's own JunkFilterSave does. A nil junkFilter disables the filter.
+func (Admin) AccountJunkFilterSave(ctx context.Context, accountName string, junkFilter *config.JunkFilter) {
+	xcheckaccount(ctx, accountName)
+	err := admin.AccountSave(ctx, accountName, func(acc *config.Account) {
+		if junkFilter == nil {
+			acc.JunkFilter = nil
+			return
+		}
+		old := acc.JunkFilter
+		acc.JunkFilter = junkFilter
+		acc.JunkFilter.Params.Threegrams = false
+		if old != nil {
+			acc.JunkFilter.Params.Threegrams = old.Params.Threegrams
+		}
+	})
+	xcheckf(ctx, err, "saving account junk filter settings")
+}
+
+// AccountRejectsSave saves an account's RejectsMailbox and KeepRejects settings,
+// as the account's own RejectsSave does.
+func (Admin) AccountRejectsSave(ctx context.Context, accountName, mailbox string, keep bool) {
+	xcheckaccount(ctx, accountName)
+	err := admin.AccountSave(ctx, accountName, func(acc *config.Account) {
+		acc.RejectsMailbox = mailbox
+		acc.KeepRejects = keep
+	})
+	xcheckf(ctx, err, "saving account rejects settings")
+}
+
+// AccountKeepRetiredPeriodsSave saves how long an account's delivered and failed
+// messages and webhooks are kept, as the account's own KeepRetiredPeriodsSave
+// does.
+func (Admin) AccountKeepRetiredPeriodsSave(ctx context.Context, accountName string, keepRetiredMessagePeriod, keepRetiredWebhookPeriod time.Duration) {
+	xcheckaccount(ctx, accountName)
+	err := admin.AccountSave(ctx, accountName, func(acc *config.Account) {
+		acc.KeepRetiredMessagePeriod = keepRetiredMessagePeriod
+		acc.KeepRetiredWebhookPeriod = keepRetiredWebhookPeriod
+	})
+	xcheckf(ctx, err, "saving account keep retired periods")
 }
 
 // ClientConfigsDomain returns configurations for email clients, IMAP and

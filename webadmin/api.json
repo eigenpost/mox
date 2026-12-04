@@ -743,6 +743,116 @@
 			"Returns": []
 		},
 		{
+			"Name": "AccountSuppressionList",
+			"Docs": "AccountSuppressionList lists the addresses an account's outgoing mail isn't\ndelivered to, as the account's own SuppressionList does.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "suppressions",
+					"Typewords": [
+						"[]",
+						"Suppression"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AccountSuppressionRemove",
+			"Docs": "AccountSuppressionRemove removes an address from an account's suppression\nlist, as the account's own SuppressionRemove does.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "address",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "AccountJunkFilterSave",
+			"Docs": "AccountJunkFilterSave saves an account's junk filter settings, as the\naccount's own JunkFilterSave does. A nil junkFilter disables the filter.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "junkFilter",
+					"Typewords": [
+						"nullable",
+						"JunkFilter"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "AccountRejectsSave",
+			"Docs": "AccountRejectsSave saves an account's RejectsMailbox and KeepRejects settings,\nas the account's own RejectsSave does.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "mailbox",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "keep",
+					"Typewords": [
+						"bool"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "AccountKeepRetiredPeriodsSave",
+			"Docs": "AccountKeepRetiredPeriodsSave saves how long an account's delivered and failed\nmessages and webhooks are kept, as the account's own KeepRetiredPeriodsSave\ndoes.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "keepRetiredMessagePeriod",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "keepRetiredWebhookPeriod",
+					"Typewords": [
+						"int64"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "ClientConfigsDomain",
 			"Docs": "ClientConfigsDomain returns configurations for email clients, IMAP and\nSubmission (SMTP) for the domain.",
 			"Params": [
@@ -5292,6 +5402,61 @@
 					"Docs": "",
 					"Typewords": [
 						"[]",
+						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "Suppression",
+			"Docs": "Suppression is an address to which messages will not be delivered. Attempts to\ndeliver or queue will result in an immediate permanent failure to deliver.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Created",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				},
+				{
+					"Name": "Account",
+					"Docs": "Suppression applies to this account only.",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "BaseAddress",
+					"Docs": "Unicode. Address with fictional simplified localpart: lowercase, dots removed (gmail), first token before any \"-\" or \"+\" (typical catchall separator).",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "OriginalAddress",
+					"Docs": "Unicode. Address that caused this suppression.",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Manual",
+					"Docs": "",
+					"Typewords": [
+						"bool"
+					]
+				},
+				{
+					"Name": "Reason",
+					"Docs": "",
+					"Typewords": [
 						"string"
 					]
 				}

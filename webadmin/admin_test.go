@@ -24,11 +24,14 @@ import (
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dns"
+	"github.com/mjl-/mox/junk"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/mtasts"
 	"github.com/mjl-/mox/queue"
+	"github.com/mjl-/mox/smtp"
 	"github.com/mjl-/mox/store"
+	"github.com/mjl-/mox/webapi"
 	"github.com/mjl-/mox/webauth"
 )
 
@@ -298,6 +301,36 @@ func TestAdmin(t *testing.T) {
 	api.DomainDMARCAddressSave(ctxbg, "mox.example", "", "", "", "")  // Restore.
 	api.DomainTLSRPTAddressSave(ctxbg, "mox.example", "", "", "", "") // Restore.
 	api.DomainLocalpartConfigSave(ctxbg, "mox.example", nil, false)   // Restore.
+
+	// An account's suppression list, junk settings and retired periods, as the account itself sets them.
+	err = queue.SuppressionAdd(ctxbg, smtp.Path{Localpart: "remote", IPDomain: dns.IPDomain{Domain: dns.Domain{ASCII: "example.org"}}}, &webapi.Suppression{Account: "mjl", Reason: "bounce"})
+	tcheck(t, err, "add suppression")
+	sl := api.AccountSuppressionList(ctxbg, "mjl")
+	tcompare(t, len(sl), 1)
+	tcompare(t, sl[0].Reason, "bounce")
+	api.AccountSuppressionRemove(ctxbg, "mjl", "remote@example.org")
+	tcompare(t, len(api.AccountSuppressionList(ctxbg, "mjl")), 0)
+	tneedErrorCode(t, "user:error", func() { api.AccountSuppressionRemove(ctxbg, "mjl", "remote@example.org") })
+	tneedErrorCode(t, "user:error", func() { api.AccountSuppressionList(ctxbg, "bogus") })
+
+	api.AccountJunkFilterSave(ctxbg, "mjl", &config.JunkFilter{Threshold: 0.8, Params: junk.Params{Onegrams: true, MaxPower: 0.01, TopWords: 10, IgnoreWords: 0.1, RareWords: 2}})
+	acc, _ := mox.Conf.Account("mjl")
+	tcompare(t, acc.JunkFilter.Threshold, 0.8)
+	api.AccountJunkFilterSave(ctxbg, "mjl", nil)
+	acc, _ = mox.Conf.Account("mjl")
+	tcompare(t, acc.JunkFilter == nil, true)
+	tneedErrorCode(t, "user:error", func() { api.AccountJunkFilterSave(ctxbg, "bogus", nil) })
+
+	api.AccountRejectsSave(ctxbg, "mjl", "Rejects", true)
+	acc, _ = mox.Conf.Account("mjl")
+	tcompare(t, acc.RejectsMailbox, "Rejects")
+	tcompare(t, acc.KeepRejects, true)
+	api.AccountRejectsSave(ctxbg, "mjl", "", false) // Restore.
+
+	api.AccountKeepRetiredPeriodsSave(ctxbg, "mjl", 30*24*time.Hour, 0)
+	acc, _ = mox.Conf.Account("mjl")
+	tcompare(t, acc.KeepRetiredMessagePeriod, 30*24*time.Hour)
+	api.AccountKeepRetiredPeriodsSave(ctxbg, "mjl", 0, 0) // Restore.
 
 	// todo: cannot enable mta-sts because we have no listener, which would require a tls cert for the domain.
 	// api.DomainMTASTSSave(ctxbg, "mox.example", "id0", mtasts.ModeEnforce, time.Hour, []string{"mail.mox.example"})
