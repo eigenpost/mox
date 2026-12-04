@@ -932,6 +932,8 @@ var DBTypes = []any{
 	MessageErase{},
 	SieveScript{},
 	SieveVacationSent{},
+	Calendar{},
+	CalendarObject{},
 }
 
 // Account holds the information about a user, includings mailboxes, messages, imap subscriptions.
