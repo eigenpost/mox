@@ -122,6 +122,17 @@ func (h *Handler) handleMkcalendar(w http.ResponseWriter, r *http.Request) error
 		if err := calendarFromProps(&cal, &req.Prop); err != nil {
 			return internal.HTTPErrorf(http.StatusBadRequest, "caldav: error parsing mkcalendar request: %v", err)
 		}
+		// The components it will hold are fixed at creation (RFC 4791 section
+		// 5.2.3): a task list asks for VTODO only, and a backend that stores events
+		// alone refuses it with the supported-calendar-component precondition.
+		var comps supportedCalendarComponentSet
+		if err := req.Prop.Decode(&comps); err == nil {
+			for _, c := range comps.Comp {
+				cal.SupportedComponentSet = append(cal.SupportedComponentSet, c.Name)
+			}
+		} else if !internal.IsNotFound(err) {
+			return internal.HTTPErrorf(http.StatusBadRequest, "caldav: error parsing mkcalendar request: %v", err)
+		}
 	}
 	if err := h.Backend.CreateCalendar(r.Context(), &cal); err != nil {
 		return err

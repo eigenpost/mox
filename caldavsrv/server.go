@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -298,6 +299,12 @@ func (b *backend) CreateCalendar(ctx context.Context, cal *caldav.Calendar) erro
 	}
 	if obj != "" {
 		return webdav.NewHTTPError(http.StatusForbidden, fmt.Errorf("not a calendar path"))
+	}
+	// Calendars hold events only. A client asking for something else, such as a task list
+	// (VTODO), is told so; creating it anyway as an event calendar makes the client miss its
+	// task list and make another on every sync.
+	if len(cal.SupportedComponentSet) > 0 && !slices.Contains(cal.SupportedComponentSet, ical.CompEvent) {
+		return caldav.NewPreconditionError(caldav.PreconditionSupportedCalendarComponent)
 	}
 	return b.acc.DB.Write(ctx, func(tx *bstore.Tx) error {
 		err := store.CalendarCreate(tx, &store.Calendar{Href: href, DisplayName: cal.Name, Description: cal.Description, Color: cal.Color})

@@ -127,6 +127,18 @@ func TestServer(t *testing.T) {
 		t.Fatalf("calendars %+v", cals)
 	}
 
+	// A task list (VTODO only, as iOS Reminders asks for) is refused with the precondition, and
+	// no calendar appears.
+	code, body = do("MKCALENDAR", "/dav/cal/mjl/calendars/tasks/", "mjl@mox.example", `<c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:set><d:prop><d:displayname>Tasks</d:displayname><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop></d:set>
+</c:mkcalendar>`, map[string]string{"Content-Type": "text/xml"})
+	if code != http.StatusConflict || !strings.Contains(body, "supported-calendar-component") {
+		t.Fatalf("mkcalendar for tasks: %d %s", code, body)
+	}
+	if cals, err := client.FindCalendars(ctxbg, home); err != nil || len(cals) != 1 {
+		t.Fatalf("calendars after refused task list: %+v %v", cals, err)
+	}
+
 	// Another account's resources don't exist for mjl.
 	if code, _ := do("PROPFIND", "/dav/cal/other/calendars/", "mjl@mox.example", "", map[string]string{"Depth": "0"}); code != http.StatusNotFound {
 		t.Fatalf("other account's home: status %d, want 404", code)
