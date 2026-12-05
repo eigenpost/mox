@@ -254,14 +254,37 @@ func (b *backend) CalendarHomeSetPath(ctx context.Context) (string, error) {
 	return b.home(), nil
 }
 
+// DefaultCalendarHref and DefaultCalendarName name the calendar an account gets when it has
+// none: a client finding no calendar has nowhere to put an event, and some don't offer to make one.
+const (
+	DefaultCalendarHref = "default"
+	DefaultCalendarName = "Calendar"
+)
+
 func (b *backend) ListCalendars(ctx context.Context) (l []caldav.Calendar, rerr error) {
-	rerr = b.acc.DB.Read(ctx, func(tx *bstore.Tx) error {
-		cals, err := store.CalendarList(tx)
-		for _, c := range cals {
-			l = append(l, b.calendar(c))
-		}
+	var cals []store.Calendar
+	rerr = b.acc.DB.Read(ctx, func(tx *bstore.Tx) (err error) {
+		cals, err = store.CalendarList(tx)
 		return err
 	})
+	if rerr == nil && len(cals) == 0 {
+		// Listing is frequent, so the write is taken only when there is nothing yet; the
+		// list is read again inside it, as another client may have made one meanwhile.
+		rerr = b.acc.DB.Write(ctx, func(tx *bstore.Tx) (err error) {
+			if cals, err = store.CalendarList(tx); err != nil || len(cals) > 0 {
+				return err
+			}
+			c := store.Calendar{Href: DefaultCalendarHref, DisplayName: DefaultCalendarName}
+			if err := store.CalendarCreate(tx, &c); err != nil {
+				return fmt.Errorf("creating default calendar: %v", err)
+			}
+			cals = []store.Calendar{c}
+			return nil
+		})
+	}
+	for _, c := range cals {
+		l = append(l, b.calendar(c))
+	}
 	return
 }
 

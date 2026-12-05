@@ -221,9 +221,11 @@ func TestServer(t *testing.T) {
 	if code, _ := do("DELETE", "/dav/cal/mjl/calendars/work/", "mjl@mox.example", "", nil); code != http.StatusNoContent {
 		t.Fatalf("delete calendar: status %d", code)
 	}
+	// An account without calendars gets the default one when a client next looks, so there is
+	// always somewhere to put an event.
 	cals, err = client.FindCalendars(ctxbg, home)
 	tcheck(t, err, "find calendars")
-	if len(cals) != 0 {
+	if len(cals) != 1 || cals[0].Name != DefaultCalendarName || cals[0].Path != "/dav/cal/mjl/calendars/"+DefaultCalendarHref+"/" {
 		t.Fatalf("after delete: %+v", cals)
 	}
 }
