@@ -759,6 +759,19 @@ func (b *backend) Delete(r *http.Request) error {
 	if deleter, ok := b.Backend.(CalendarDeleter); ok && b.resourceTypeAtPath(r.URL.Path) == resourceTypeCalendar {
 		return deleter.DeleteCalendar(r.Context(), r.URL.Path)
 	}
+	// The backend's delete takes no conditions, so a client deleting the copy it last read is
+	// checked here: without it, a change made by another client in between would be lost.
+	if ifMatch := webdav.ConditionalMatch(r.Header.Get("If-Match")); ifMatch.IsSet() {
+		co, err := b.Backend.GetCalendarObject(r.Context(), r.URL.Path, &CalendarCompRequest{})
+		if err != nil {
+			return err
+		}
+		if ok, err := ifMatch.MatchETag(co.ETag); err != nil {
+			return internal.HTTPErrorf(http.StatusBadRequest, "caldav: invalid If-Match header: %v", err)
+		} else if !ok {
+			return internal.HTTPErrorf(http.StatusPreconditionFailed, "caldav: If-Match does not match the current ETag")
+		}
+	}
 	return b.Backend.DeleteCalendarObject(r.Context(), r.URL.Path)
 }
 
