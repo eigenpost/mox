@@ -1,3 +1,82 @@
+# Imapio's fork of mox
+
+This is the fork of [mox](https://github.com/mjl-/mox) that Imapio, a self-hosted mail suite, ships
+as its mail server. Imapio's webmail talks to it over IMAP, SMTP, ManageSieve and CalDAV, so the fork
+adds what a webmail needs and mox doesn't have yet: Sieve filtering, server-side sorting and
+calendars. It tracks upstream mox and keeps each change in its own commit, drafted as an upstream
+pull request.
+
+## What the fork adds
+
+Filters and auto-reply
+- Mail is filtered by the account's active Sieve script at delivery, before it is stored or
+  announced; a failing script delivers to the inbox. Supported: fileinto, reject, envelope, copy,
+  body, variables, vacation, relational, imap4flags, date, mailbox and redirect.
+- Vacation replies once per sender per period, never to automatic or list mail.
+- ManageSieve (RFC 5804) for managing the scripts: set `ManageSieve` `Enabled: true` on a listener
+  (port 4190 by default). It needs a TLS config, or `NoRequireSTARTTLS: true` when the connection
+  is otherwise encrypted. Its connection limits match IMAP's, since a webmail connects from one
+  address.
+
+IMAP
+- SORT and UID SORT (RFC 5256), with every sort key, so lists can be ordered by the Date header
+  rather than arrival order.
+- SELECT of a mailbox drops queued changes it already reports, which used to drop the connection
+  with "uid already present".
+
+Calendars
+- CalDAV (RFC 4791) with sync-collection (RFC 6578), signed in with an address of the account and
+  its password. Set `CalDAVHTTPS` (or `CalDAVHTTP` for plain HTTP) `Enabled: true` on a
+  listener; the default path is `/dav/cal/` and the port also answers `/.well-known/caldav`.
+  Calendars live in the account database, so backups carry them.
+
+Admin
+- The admin API can manage an account's suppression list, junk filter, rejects mailbox and retired
+  periods, which before were reachable only signed in as the account.
+
+Local testing
+- In `mox localserve`, mail from loopback passes the reverse DNS check, so its own vacation replies
+  aren't classed as junk on hosts that don't resolve 127.0.0.1.
+
+## Building
+
+The CalDAV server builds on go-webdav with a change drafted for upstream (sync-collection, getctag,
+calendar-color, collection DELETE). Until it is merged, `go.mod` replaces
+`github.com/emersion/go-webdav` with that change at `../imapio-go-webdav`. The change is vendored,
+so building needs nothing else; `make govendor` needs that checkout next to this one.
+
+```sh
+make build
+```
+
+The container image cross-compiles, so arm64 builds without emulation, and takes its version at
+build time:
+
+```sh
+docker build --build-arg MOX_VERSION=v0.0.15-imapio.1 -t mox:dev .
+```
+
+The checks CI runs on every push (a tag like `v0.0.15-imapio.1` also publishes
+`ghcr.io/imapio/mox` for amd64 and arm64):
+
+```sh
+go install honnef.co/go/tools/cmd/staticcheck@v0.6.1
+go install github.com/gordonklaus/ineffassign@v0.1.0
+gofmt -l $(git ls-files '*.go' | grep -v '^vendor/')
+make check
+mkdir -p tmp && TMPDIR=$PWD/tmp make test
+```
+
+## Upstream
+
+Each change is drafted as a pull request to mox, and the go-webdav change as one to go-webdav.
+
+---
+
+*Upstream mox's README follows, unchanged.*
+
+---
+
 Mox is a modern full-featured open source secure mail server for low-maintenance self-hosted email.
 
 For more details, see the mox website, https://www.xmox.nl.
