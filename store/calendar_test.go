@@ -108,7 +108,7 @@ func TestCalendar(t *testing.T) {
 			t.Fatalf("old tombstone kept")
 		}
 
-		tcheck(t, CalendarUpdate(tx, "work", "Office", "", "#ff0000"), "update")
+		tcheck(t, CalendarUpdate(tx, "work", "Office", "", "#ff0000", "2"), "update")
 		tcheck(t, CalendarDelete(tx, "work"), "delete calendar")
 		n, err = bstore.QueryTx[CalendarObject](tx).Count()
 		tcheck(t, err, "count objects")

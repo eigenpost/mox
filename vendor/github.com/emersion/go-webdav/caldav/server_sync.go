@@ -81,7 +81,7 @@ type mkcalendarReq struct {
 }
 
 // calendarFromProps fills cal from the properties a client sets when it makes
-// or changes a calendar: its name, description and colour.
+// or changes a calendar: its name, description, colour and place in the list.
 func calendarFromProps(cal *Calendar, prop *internal.Prop) error {
 	var name internal.DisplayName
 	if err := prop.Decode(&name); err == nil {
@@ -98,6 +98,12 @@ func calendarFromProps(cal *Calendar, prop *internal.Prop) error {
 	var color calendarColor
 	if err := prop.Decode(&color); err == nil {
 		cal.Color = color.Color
+	} else if !internal.IsNotFound(err) {
+		return err
+	}
+	var order calendarOrder
+	if err := prop.Decode(&order); err == nil {
+		cal.Order = strings.TrimSpace(order.Order)
 	} else if !internal.IsNotFound(err) {
 		return err
 	}
@@ -231,7 +237,7 @@ func (b *backend) propPatchCalendar(r *http.Request, update *internal.PropertyUp
 	if err != nil {
 		return nil, err
 	}
-	settable := map[xml.Name]bool{internal.DisplayNameName: true, calendarDescriptionName: true, calendarColorName: true}
+	settable := map[xml.Name]bool{internal.DisplayNameName: true, calendarDescriptionName: true, calendarColorName: true, calendarOrderName: true}
 
 	var names []xml.Name
 	forbidden := false
@@ -260,6 +266,8 @@ func (b *backend) propPatchCalendar(r *http.Request, update *internal.PropertyUp
 				cal.Description = ""
 			case calendarColorName:
 				cal.Color = ""
+			case calendarOrderName:
+				cal.Order = ""
 			default:
 				forbidden = true
 			}

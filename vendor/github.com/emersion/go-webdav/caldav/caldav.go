@@ -74,6 +74,11 @@ type Calendar struct {
 	// CalDAV. The value is a hexadecimal string following the #rrggbb syntax,
 	// or #rrggbbaa with an alpha channel, as Apple Calendar writes it.
 	Color string
+	// Order is the value of the calendar-order property in the same Apple
+	// namespace: the calendar's place in the client's list, as a whole number
+	// written as text. Apple clients set it on every calendar and treat a
+	// refusal as a failed sync.
+	Order string
 	// ReadOnly reports that the current user may only read this calendar. It
 	// controls the DAV:current-user-privilege-set reported by the server. The
 	// client sets it when the server reports a DAV:current-user-privilege-set

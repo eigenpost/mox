@@ -226,6 +226,7 @@ func (b *backend) calendar(c store.Calendar) caldav.Calendar {
 		Name:                  name,
 		Description:           c.Description,
 		Color:                 c.Color,
+		Order:                 c.Order,
 		MaxResourceSize:       store.CalendarMaxObjectSize,
 		SupportedComponentSet: []string{ical.CompEvent},
 		SyncToken:             syncToken(c.ModSeq),
@@ -330,7 +331,7 @@ func (b *backend) CreateCalendar(ctx context.Context, cal *caldav.Calendar) erro
 		return caldav.NewPreconditionError(caldav.PreconditionSupportedCalendarComponent)
 	}
 	return b.acc.DB.Write(ctx, func(tx *bstore.Tx) error {
-		err := store.CalendarCreate(tx, &store.Calendar{Href: href, DisplayName: cal.Name, Description: cal.Description, Color: cal.Color})
+		err := store.CalendarCreate(tx, &store.Calendar{Href: href, DisplayName: cal.Name, Description: cal.Description, Color: cal.Color, Order: cal.Order})
 		switch err {
 		case store.ErrCalendarExists:
 			// RFC 4791 section 5.3.1: MKCALENDAR on an existing resource fails.
@@ -348,7 +349,7 @@ func (b *backend) UpdateCalendar(ctx context.Context, cal *caldav.Calendar) erro
 		if err != nil {
 			return err
 		}
-		return store.CalendarUpdate(tx, c.Href, cal.Name, cal.Description, cal.Color)
+		return store.CalendarUpdate(tx, c.Href, cal.Name, cal.Description, cal.Color, cal.Order)
 	})
 }
 

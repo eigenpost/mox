@@ -20,6 +20,7 @@ type Calendar struct {
 	DisplayName string
 	Description string
 	Color       string    // As #rrggbb or #rrggbbaa, as clients write it.
+	Order       string    // Apple's calendar-order: the calendar's place in the client's list.
 	Created     time.Time `bstore:"default now"`
 
 	// ModSeq is raised for every change to the calendar or its objects. It is the
@@ -125,8 +126,8 @@ func CalendarCreate(tx *bstore.Tx, c *Calendar) error {
 	return tx.Insert(c)
 }
 
-// CalendarUpdate saves a calendar's name, description and colour.
-func CalendarUpdate(tx *bstore.Tx, href, displayName, description, color string) error {
+// CalendarUpdate saves a calendar's name, description, colour and order.
+func CalendarUpdate(tx *bstore.Tx, href, displayName, description, color, order string) error {
 	c, err := CalendarGet(tx, href)
 	if err != nil {
 		return err
@@ -134,6 +135,7 @@ func CalendarUpdate(tx *bstore.Tx, href, displayName, description, color string)
 	c.DisplayName = displayName
 	c.Description = description
 	c.Color = color
+	c.Order = order
 	c.ModSeq++
 	return tx.Update(&c)
 }

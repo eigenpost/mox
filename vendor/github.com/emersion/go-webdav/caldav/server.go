@@ -568,6 +568,11 @@ func (b *backend) propFindCalendar(ctx context.Context, propfind *internal.PropF
 			Color: cal.Color,
 		})
 	}
+	if cal.Order != "" {
+		props[calendarOrderName] = internal.PropFindValue(&calendarOrder{
+			Order: cal.Order,
+		})
+	}
 	if cal.MaxResourceSize > 0 {
 		props[maxResourceSizeName] = internal.PropFindValue(&maxResourceSize{
 			Size: cal.MaxResourceSize,

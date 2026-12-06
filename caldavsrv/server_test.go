@@ -218,6 +218,17 @@ func TestServer(t *testing.T) {
 	if len(cals) != 1 || cals[0].Name != "Office" || cals[0].Color != "#ff0000" {
 		t.Fatalf("after proppatch: %+v", cals)
 	}
+	// An iPhone sets its list order on every calendar, and counts a refusal as a failed sync.
+	code, body = do("PROPPATCH", "/dav/cal/mjl/calendars/work/", "mjl@mox.example", `<d:propertyupdate xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/">
+  <d:set><d:prop><a:calendar-order>3</a:calendar-order></d:prop></d:set>
+</d:propertyupdate>`, map[string]string{"Content-Type": "application/xml"})
+	if code != http.StatusMultiStatus || strings.Contains(body, "403") {
+		t.Fatalf("proppatch calendar-order: %d %s", code, body)
+	}
+	code, body = do("PROPFIND", "/dav/cal/mjl/calendars/work/", "mjl@mox.example", `<d:propfind xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/"><d:prop><a:calendar-order/><d:displayname/></d:prop></d:propfind>`, map[string]string{"Content-Type": "application/xml", "Depth": "0"})
+	if code != http.StatusMultiStatus || !strings.Contains(body, ">3</") || !strings.Contains(body, "Office") {
+		t.Fatalf("propfind calendar-order: %d %s", code, body)
+	}
 	if code, _ := do("DELETE", "/dav/cal/mjl/calendars/work/", "mjl@mox.example", "", nil); code != http.StatusNoContent {
 		t.Fatalf("delete calendar: status %d", code)
 	}

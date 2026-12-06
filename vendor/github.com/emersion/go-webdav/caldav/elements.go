@@ -25,6 +25,7 @@ var (
 	calendarDataName = xml.Name{namespace, "calendar-data"}
 
 	calendarColorName = xml.Name{"http://apple.com/ns/ical/", "calendar-color"}
+	calendarOrderName = xml.Name{"http://apple.com/ns/ical/", "calendar-order"}
 )
 
 // https://tools.ietf.org/html/rfc4791#section-6.2.1
@@ -48,6 +49,12 @@ type calendarDescription struct {
 type calendarColor struct {
 	XMLName xml.Name `xml:"http://apple.com/ns/ical/ calendar-color"`
 	Color   string   `xml:",chardata"`
+}
+
+// calendar-order comes from the same Apple namespace as calendar-color.
+type calendarOrder struct {
+	XMLName xml.Name `xml:"http://apple.com/ns/ical/ calendar-order"`
+	Order   string   `xml:",chardata"`
 }
 
 // https://tools.ietf.org/html/rfc4791#section-5.2.4
