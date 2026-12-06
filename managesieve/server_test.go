@@ -198,7 +198,7 @@ func literal(s string) string {
 
 const sieveCaps = `"SIEVE" "fileinto reject envelope copy body variables vacation relational imap4flags date mailbox comparator-i;ascii-numeric comparator-i;unicode-casemap"`
 
-// TestTranscript runs a session like Imapio's client and Thunderbird's Sieve
+// TestTranscript runs a session like Eigenpost's client and Thunderbird's Sieve
 // editor do, checking the exact responses.
 func TestTranscript(t *testing.T) {
 	tc := start(t, nil, true)
@@ -229,6 +229,7 @@ func TestTranscript(t *testing.T) {
 
 	tc.cmd(`LISTSCRIPTS`, `OK`)
 	script := "require [\"fileinto\", \"mailbox\"];\r\nif header :contains \"from\" \"shop@example.org\" { fileinto :create \"Shopping\"; }\r\n"
+	// "imapio" is the script name Eigenpost stores on mail servers, kept from before the rename.
 	tc.cmd(`HAVESPACE "imapio" `+strconv.Itoa(len(script)), `OK`)
 	tc.cmd(`PUTSCRIPT "imapio" `+literal(script), `OK`)
 	tc.cmd(`LISTSCRIPTS`, `"imapio"`, `OK`)
