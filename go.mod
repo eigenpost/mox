@@ -39,4 +39,4 @@ require (
 	google.golang.org/protobuf v1.31.0 // indirect
 )
 
-replace github.com/emersion/go-webdav => ../imapio-go-webdav
+replace github.com/emersion/go-webdav => ../go-webdav

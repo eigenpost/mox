@@ -7,7 +7,7 @@ github.com/cespare/xxhash/v2
 # github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
 ## explicit; go 1.13
 github.com/emersion/go-ical
-# github.com/emersion/go-webdav v0.0.0-00010101000000-000000000000 => ../imapio-go-webdav
+# github.com/emersion/go-webdav v0.0.0-00010101000000-000000000000 => ../go-webdav
 ## explicit; go 1.13
 github.com/emersion/go-webdav
 github.com/emersion/go-webdav/caldav
@@ -190,4 +190,4 @@ google.golang.org/protobuf/types/known/timestamppb
 rsc.io/qr
 rsc.io/qr/coding
 rsc.io/qr/gf256
-# github.com/emersion/go-webdav => ../imapio-go-webdav
+# github.com/emersion/go-webdav => ../go-webdav
