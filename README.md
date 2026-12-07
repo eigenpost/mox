@@ -1,4 +1,4 @@
-# Imapio's fork of mox
+# Eigenpost's fork of mox
 
 A fork of [mox](https://github.com/mjl-/mox), the mail server, that adds:
 

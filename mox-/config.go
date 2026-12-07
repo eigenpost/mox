@@ -778,7 +778,7 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 			} else if len(l.TLS.KeyCerts) != 0 {
 				if doLoadTLSKeyCerts {
 					if err := loadTLSKeyCerts(configFile, "listener "+name, l.TLS); err != nil {
-						addListenerErrorf("%w", err)
+						addListenerErrorf("%v", err)
 					}
 				}
 			} else {
@@ -1367,7 +1367,7 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 
 		if domain.MTASTS != nil {
 			if !haveSTSListener {
-				addDomainErrorf("MTA-STS enabled, but there is no listener for MTASTS", d)
+				addDomainErrorf("MTA-STS enabled, but there is no listener for MTASTS")
 			}
 			sts := domain.MTASTS
 			if sts.PolicyID == "" {
@@ -2023,7 +2023,7 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 				case "", "/":
 					u.Path = "/"
 				default:
-					addHandlerErrorf("redirect: BaseURL must have empty path", wr.BaseURL)
+					addHandlerErrorf("redirect: BaseURL %s must have empty path", wr.BaseURL)
 				}
 				wr.URL = u
 			}

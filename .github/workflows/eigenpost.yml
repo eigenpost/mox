@@ -1,12 +1,12 @@
 # Checks for every push and pull request: formatting, mox's "make check" (vet and
-# staticcheck, with the tools pinned) and mox's tests. A tag like v0.0.15-imapio.1
-# also publishes ghcr.io/imapio/mox for amd64 and arm64, after the checks pass.
-name: imapio
+# staticcheck, with the tools pinned) and mox's tests. A tag like v0.0.15-eigenpost.1
+# also publishes ghcr.io/eigenpost/mox for amd64 and arm64, after the checks pass.
+name: eigenpost
 
 on:
   push:
     branches: ['**']
-    tags: ['v*-imapio*']
+    tags: ['v*-eigenpost*']
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: imapio-${{ github.ref }}
+  group: eigenpost-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,7 +45,7 @@ jobs:
         run: mkdir -p tmp && TMPDIR=$PWD/tmp make test
 
   image:
-    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-imapio')
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-eigenpost')
     needs: check
     runs-on: ubuntu-latest
     permissions:
@@ -62,7 +62,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/imapio/mox
+          images: ghcr.io/eigenpost/mox
           tags: |
             type=ref,event=tag
             type=raw,value=latest
