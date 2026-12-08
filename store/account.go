@@ -934,6 +934,7 @@ var DBTypes = []any{
 	SieveVacationSent{},
 	Calendar{},
 	CalendarObject{},
+	SendKey{},
 }
 
 // Account holds the information about a user, includings mailboxes, messages, imap subscriptions.
@@ -2541,6 +2542,10 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 	if len(password) < 8 {
 		// We actually check for bytes...
 		return fmt.Errorf("password must be at least 8 characters long")
+	}
+	if IsSendKey(password) {
+		// Submission would take it for a send key and never check the password.
+		return fmt.Errorf("password must not start with %q", SendKeyPrefix)
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
