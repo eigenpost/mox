@@ -44,6 +44,7 @@ import (
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/moxio"
 	"github.com/mjl-/mox/mtasts"
+	"github.com/mjl-/mox/ratelimit"
 	"github.com/mjl-/mox/smtp"
 )
 
@@ -488,6 +489,7 @@ func SetConfig(c *Config) {
 	}
 
 	SetPedantic(c.Static.Pedantic)
+	ratelimit.ExemptLoopback = c.Static.LoopbackUnlimited
 }
 
 // Set pedantic in all packages.

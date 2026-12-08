@@ -832,6 +832,14 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	# (optional)
 	AuthPlainOnly: false
 
+	# Exempt connections from loopback addresses (127.0.0.0/8 and ::1) from the per-IP
+	# limits on connections, connection rate and failed authentication attempts. For a
+	# webmail or other trusted service on the same machine that connects for many
+	# users at once and limits sign-in attempts per client itself: without this, the
+	# failed sign-ins of all its users add up on one loopback IP, and once over the
+	# limit every connection from it is refused, locking all its users out. (optional)
+	LoopbackUnlimited: false
+
 # domains.conf
 
 	# NOTE: This config file is in 'sconf' format. Indent with tabs. Comments must be
