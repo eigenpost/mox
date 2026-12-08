@@ -392,8 +392,16 @@ func TestSystemAccount(t *testing.T) {
 	tcheck(t, err, "open account")
 	err = acc.SetPassword(pkglog, "test1234")
 	tcheck(t, err, "set password")
+	key, _, err := acc.SendKeyCreate(ctxbg, "website")
+	tcheck(t, err, "create send key")
 	err = acc.Close()
 	tcheck(t, err, "close account")
+
+	// A send key is for submission only.
+	tc.transactf("no", "authenticate plain %s", base64.StdEncoding.EncodeToString([]byte("\u0000system@mox.example\u0000"+key)))
+	tc.xcodeWord("AUTHENTICATIONFAILED")
+	tc.transactf("no", "login system@mox.example %s", key)
+	tc.xcodeWord("AUTHENTICATIONFAILED")
 
 	tc.transactf("no", "authenticate plain %s", base64.StdEncoding.EncodeToString([]byte("\u0000system@mox.example\u0000test1234")))
 	tc.xcode(nil)

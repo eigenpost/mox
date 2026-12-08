@@ -3288,6 +3288,12 @@ func OpenEmailAuth(log mlog.Log, email string, password string, checkLoginDisabl
 		}
 	}()
 
+	// Send keys are only for submission, which checks them with OpenEmailSendKey. No
+	// password starts like a key, SetPassword refuses it.
+	if IsSendKey(password) {
+		return nil, "", ErrUnknownCredentials
+	}
+
 	password, err = precis.OpaqueString.String(password)
 	if err != nil {
 		return nil, "", ErrUnknownCredentials

@@ -1263,6 +1263,22 @@ func (c *conn) cmdStarttls(p *parser) {
 }
 
 // ../rfc/4954:139
+// xopenEmailAuth checks a password given with PLAIN or LOGIN, or a send key: the
+// password itself is needed to recognize a key, so no other mechanism can carry
+// one. A key sets viaSendKey and names its app as the login attempt's client.
+func (c *conn) xopenEmailAuth(la *store.LoginAttempt, viaSendKey *bool, username, password string) (*store.Account, string, error) {
+	if !store.IsSendKey(password) {
+		return store.OpenEmailAuth(c.log, username, password, false)
+	}
+	la.AuthMech = "sendkey"
+	acc, accName, sk, err := store.OpenEmailSendKey(context.TODO(), c.log, username, password)
+	if err == nil {
+		*viaSendKey = true
+		la.UserAgent = "send key: " + sk.Name
+	}
+	return acc, accName, err
+}
+
 func (c *conn) cmdAuth(p *parser) {
 	c.xneedHello()
 
@@ -1373,6 +1389,7 @@ func (c *conn) cmdAuth(p *parser) {
 	// check that the account is the same.
 	var account *store.Account
 	var username string
+	var viaSendKey bool // Then a System account may sign in.
 	defer func() {
 		if account != nil {
 			err := account.Close()
@@ -1409,7 +1426,7 @@ func (c *conn) cmdAuth(p *parser) {
 		}
 
 		var err error
-		account, la.AccountName, err = store.OpenEmailAuth(c.log, username, password, false)
+		account, la.AccountName, err = c.xopenEmailAuth(&la, &viaSendKey, username, password)
 		if err != nil && errors.Is(err, store.ErrUnknownCredentials) {
 			// ../rfc/4954:274
 			la.Result = store.AuthBadCredentials
@@ -1452,7 +1469,7 @@ func (c *conn) cmdAuth(p *parser) {
 		c.xtrace(mlog.LevelTrace) // Restore.
 
 		var err error
-		account, la.AccountName, err = store.OpenEmailAuth(c.log, username, password, false)
+		account, la.AccountName, err = c.xopenEmailAuth(&la, &viaSendKey, username, password)
 		if err != nil && errors.Is(err, store.ErrUnknownCredentials) {
 			// ../rfc/4954:274
 			la.Result = store.AuthBadCredentials
@@ -1657,7 +1674,7 @@ func (c *conn) cmdAuth(p *parser) {
 
 	if accConf, ok := account.Conf(); !ok {
 		xcheckf(errors.New("cannot find account"), "get account config")
-	} else if err := store.LoginRefused(accConf); err != nil {
+	} else if err := store.LoginRefused(accConf); err != nil && !(viaSendKey && errors.Is(err, store.ErrSystemAccount)) {
 		la.Result = store.LoginRefusedResult(err)
 		c.log.Info("account login disabled", slog.String("username", username))
 		xsmtpUserErrorf(smtp.C525AccountDisabled, smtp.SePol7AccountDisabled13, "%w", err)

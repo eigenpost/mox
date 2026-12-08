@@ -414,6 +414,16 @@ func TestSystemAccount(t *testing.T) {
 	defer tc.close()
 	tc.response()
 	refused := `NO "login disabled for account: system mailbox"`
+
+	// A send key is for submission only.
+	acc, err := store.OpenAccount(pkglog, "system", false)
+	tcheck(t, err, "open account")
+	key, _, err := acc.SendKeyCreate(ctxbg, "website")
+	tcheck(t, err, "create send key")
+	err = acc.Close()
+	tcheck(t, err, "close account")
+	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("system@mox.example", key)+`"`, `NO "bad credentials"`)
+
 	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("system@mox.example", password)+`"`, refused)
 	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("system@mox.example", "wrong")+`"`, `NO "bad credentials"`)
 

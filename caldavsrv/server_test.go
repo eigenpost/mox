@@ -98,6 +98,22 @@ func TestServer(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong password: status %d, want 401", resp.StatusCode)
 	}
+	// A send key is for submission only, never for calendars.
+	sysAcc, err := store.OpenAccount(log, "system", false)
+	tcheck(t, err, "open account")
+	key, _, err := sysAcc.SendKeyCreate(ctxbg, "website")
+	tcheck(t, err, "create send key")
+	tcheck(t, sysAcc.Close(), "close account")
+	req, err = http.NewRequest("PROPFIND", srv.URL+"/dav/cal/", nil)
+	tcheck(t, err, "request")
+	req.SetBasicAuth("system@mox.example", key)
+	resp, err = http.DefaultClient.Do(req)
+	tcheck(t, err, "do")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("send key on caldav: status %d, want 401", resp.StatusCode)
+	}
+
 	// A system account's right password is refused too.
 	if status, body := do("PROPFIND", "/dav/cal/", "system@mox.example", "", nil); status != http.StatusUnauthorized || !strings.Contains(body, "disabled") {
 		t.Fatalf("system account: status %d, body %q, want 401 saying login is disabled", status, body)

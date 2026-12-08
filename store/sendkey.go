@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/mjl-/bstore"
+
+	"github.com/mjl-/mox/mlog"
 )
 
 // SendKeyPrefix starts every send key, so a key is recognized before any
@@ -158,4 +160,27 @@ func (a *Account) SendKeyCheck(ctx context.Context, key string) (SendKeyInfo, er
 		return sk.info(), nil
 	}
 	return SendKeyInfo{}, ErrUnknownCredentials
+}
+
+// OpenEmailSendKey opens an account for submission with a send key instead of a
+// password. The caller then checks LoginRefused like after a password, and lets
+// only ErrSystemAccount pass: send keys are for system accounts, LoginDisabled
+// still blocks them.
+func OpenEmailSendKey(ctx context.Context, log mlog.Log, email, key string) (racc *Account, raccName string, rsk SendKeyInfo, rerr error) {
+	acc, accName, _, err := OpenEmail(log, email, false)
+	if err != nil {
+		return nil, accName, SendKeyInfo{}, err
+	}
+	defer func() {
+		if rerr != nil {
+			err := acc.Close()
+			log.Check(err, "closing account after send key failure")
+		}
+	}()
+
+	sk, err := acc.SendKeyCheck(ctx, key)
+	if err != nil {
+		return nil, accName, SendKeyInfo{}, err
+	}
+	return acc, accName, sk, nil
 }
