@@ -74,6 +74,8 @@ type Static struct {
 	OutgoingTLSReportsForAllSuccess bool  `sconf:"optional" sconf-doc:"Also send TLS reports if there were no SMTP STARTTLS connection failures. By default, reports are only sent when at least one failure occurred. If a report is sent, it does always include the successful connection counts as well."`
 	QuotaMessageSize                int64 `sconf:"optional" sconf-doc:"Default maximum total message size in bytes for each individual account, only applicable if greater than zero. Can be overridden per account. Attempting to add new messages to an account beyond its maximum total size will result in an error. Useful to prevent a single account from filling storage. The quota only applies to the email message files, not to any file system overhead and also not the message index database file (account for approximately 15% overhead)."`
 
+	LoopbackUnlimited bool `sconf:"optional" sconf-doc:"Exempt connections from loopback addresses (127.0.0.0/8 and ::1) from the per-IP limits on connections, connection rate and failed authentication attempts. For a webmail or other trusted service on the same machine that connects for many users at once and limits sign-in attempts per client itself: without this, the failed sign-ins of all its users add up on one loopback IP, and once over the limit every connection from it is refused, locking all its users out."`
+
 	// All IPs that were explicitly listened on for external SMTP. Only set when there
 	// are no unspecified external SMTP listeners and there is at most one for IPv4 and
 	// at most one for IPv6. Used for setting the local address when making outgoing

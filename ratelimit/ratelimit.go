@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ExemptLoopback makes every limiter accept loopback IPs without counting
+// them, see config.Static.LoopbackUnlimited. Set when the config is loaded,
+// before any limiter is used.
+var ExemptLoopback bool
+
 // Limiter is a simple rate limiter with one or more fixed windows, e.g. the
 // last minute/hour/day/week, working on three classes/subnets of an IP.
 type Limiter struct {
@@ -39,6 +44,10 @@ func (l *Limiter) CanAdd(ip net.IP, tm time.Time, n int64) bool {
 }
 
 func (l *Limiter) checkAdd(add bool, ip net.IP, tm time.Time, n int64) bool {
+	if ExemptLoopback && ip.IsLoopback() {
+		return true
+	}
+
 	l.Lock()
 	defer l.Unlock()
 
