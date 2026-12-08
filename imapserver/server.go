@@ -33,7 +33,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
@@ -165,7 +164,6 @@ var serverCapabilities = strings.Join([]string{
 	"AUTH=SCRAM-SHA-256",              //
 	"AUTH=SCRAM-SHA-1-PLUS",           // ../rfc/5802
 	"AUTH=SCRAM-SHA-1",                //
-	"AUTH=CRAM-MD5",                   // ../rfc/2195
 	"ID",                              // ../rfc/2971
 	"APPENDLIMIT=9223372036854775807", // ../rfc/7889:129, we support the max possible size, 1<<63 - 1
 	"CONDSTORE",                       // ../rfc/7162:411
@@ -2699,68 +2697,6 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 			xusercodeErrorf("", "error")
 		}
 
-	case "CRAM-MD5":
-		c.loginAttempt.AuthMech = strings.ToLower(authType)
-
-		// ../rfc/9051:1462
-		p.xempty()
-
-		// ../rfc/2195:82
-		chal := fmt.Sprintf("<%d.%d@%s>", uint64(mox.CryptoRandInt()), time.Now().UnixNano(), mox.Conf.Static.HostnameDomain.ASCII)
-		c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(chal)))
-
-		resp := xreadContinuation()
-		t := strings.Split(string(resp), " ")
-		if len(t) != 2 || len(t[1]) != 2*md5.Size {
-			xsyntaxErrorf("malformed cram-md5 response")
-		}
-		username = norm.NFC.String(t[0])
-		c.loginAttempt.LoginAddress = username
-		c.log.Debug("cram-md5 auth", slog.String("address", username))
-		var err error
-		account, c.loginAttempt.AccountName, _, err = store.OpenEmail(c.log, username, false)
-		if err != nil {
-			if errors.Is(err, store.ErrUnknownCredentials) {
-				c.loginAttempt.Result = store.AuthBadCredentials
-				c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-				xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-			}
-			xserverErrorf("looking up address: %v", err)
-		}
-		var ipadhash, opadhash hash.Hash
-		account.WithRLock(func() {
-			err := account.DB.Read(context.TODO(), func(tx *bstore.Tx) error {
-				password, err := bstore.QueryTx[store.Password](tx).Get()
-				if err == bstore.ErrAbsent {
-					c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-					xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-				}
-				if err != nil {
-					return err
-				}
-
-				ipadhash = password.CRAMMD5.Ipad
-				opadhash = password.CRAMMD5.Opad
-				return nil
-			})
-			xcheckf(err, "tx read")
-		})
-		if ipadhash == nil || opadhash == nil {
-			c.log.Info("cram-md5 auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
-			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-			missingDerivedSecrets = true
-			xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-		}
-
-		// ../rfc/2195:138 ../rfc/2104:142
-		ipadhash.Write([]byte(chal))
-		opadhash.Write(ipadhash.Sum(nil))
-		digest := fmt.Sprintf("%x", opadhash.Sum(nil))
-		if digest != t[1] {
-			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-			xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-		}
-
 	case "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-1":
 		// todo: improve handling of errors during scram. e.g. invalid parameters. should we abort the imap command, or continue until the end and respond with a scram-level error?
 		// todo: use single implementation between ../imapserver/server.go and ../smtpserver/server.go
@@ -2824,7 +2760,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 				default:
 					xserverErrorf("missing case for scram credentials")
 				}
-				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.SaltedPassword) == 0 {
+				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.StoredKey) == 0 {
 					missingDerivedSecrets = true
 					c.log.Info("scram auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
 					xuserErrorf("scram not possible")
@@ -2837,7 +2773,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		xcheckf(err, "scram first server step")
 		c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(s1)))
 		c2 := xreadContinuation()
-		s3, err := ss.Finish(c2, xscram.SaltedPassword)
+		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
 		if len(s3) > 0 {
 			c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(s3)))
 		}

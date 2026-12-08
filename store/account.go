@@ -91,14 +91,21 @@ var DefaultInitialMailboxes = config.InitialMailboxes{
 }
 
 type SCRAM struct {
-	Salt           []byte
-	Iterations     int
+	Salt       []byte
+	Iterations int
+	// No longer stored: with it, a copy of the database signs in. Emptied by the
+	// PasswordKeys upgrade, after deriving StoredKey and ServerKey from it.
 	SaltedPassword []byte
+	StoredKey      []byte // Checks a client's proof, RFC 5802 section 3.
+	ServerKey      []byte // Proves the server to the client.
 }
 
 // CRAMMD5 holds HMAC ipad and opad hashes that are initialized with the first
-// block with (a derivation of) the key/password, so we don't store the password in plain
-// text.
+// block with (a derivation of) the key/password.
+//
+// No longer stored or accepted: the hash states answer CRAM-MD5 challenges as
+// well as the password does, so a copy of the database signed in. Emptied by
+// the PasswordKeys upgrade. The type stays so existing records still load.
 type CRAMMD5 struct {
 	Ipad hash.Hash
 	Opad hash.Hash
@@ -155,7 +162,7 @@ func (c *CRAMMD5) UnmarshalBinary(buf []byte) error {
 // Password holds credentials in various forms, for logging in with SMTP/IMAP.
 type Password struct {
 	Hash        string  // bcrypt hash for IMAP LOGIN, SASL PLAIN and HTTP basic authentication.
-	CRAMMD5     CRAMMD5 // For SASL CRAM-MD5.
+	CRAMMD5     CRAMMD5 // No longer set, see CRAMMD5.
 	SCRAMSHA1   SCRAM   // For SASL SCRAM-SHA-1.
 	SCRAMSHA256 SCRAM   // For SASL SCRAM-SHA-256.
 }
@@ -986,9 +993,26 @@ type Upgrade struct {
 	MailboxParentID     bool // Setting ParentID on mailboxes.
 	MailboxCounts       bool // Global flag about whether we have mailbox flags. Instead of previous per-mailbox boolean.
 	MessageParseVersion int  // If different than latest, all messages will be reparsed.
+	PasswordKeys        bool // Password no longer holds CRAM-MD5 state or SCRAM salted passwords, only SCRAM keys.
 }
 
 const MessageParseVersionLatest = 2
+
+// passwordKeysUpgrade removes what signs in like the password: the CRAM-MD5
+// hash states, and the SCRAM salted passwords, replaced by the keys derived
+// from them, so SCRAM sign-in keeps working without anyone setting a password.
+func passwordKeysUpgrade(pw *Password) {
+	pw.CRAMMD5 = CRAMMD5{}
+	for _, x := range []struct {
+		s *SCRAM
+		h func() hash.Hash
+	}{{&pw.SCRAMSHA1, sha1.New}, {&pw.SCRAMSHA256, sha256.New}} {
+		if len(x.s.SaltedPassword) > 0 {
+			x.s.StoredKey, x.s.ServerKey = scram.Keys(x.h, x.s.SaltedPassword)
+			x.s.SaltedPassword = nil
+		}
+	}
+}
 
 // upgradeInit is the value for new account database, which don't need any upgrading.
 var upgradeInit = Upgrade{
@@ -998,6 +1022,7 @@ var upgradeInit = Upgrade{
 	MailboxParentID:     true,
 	MailboxCounts:       true,
 	MessageParseVersion: MessageParseVersionLatest,
+	PasswordKeys:        true,
 }
 
 // InitialUIDValidity returns a UIDValidity used for initializing an account.
@@ -1511,6 +1536,27 @@ func OpenAccountDB(log mlog.Log, accountDir, accountName string) (a *Account, re
 		})
 		if err != nil {
 			return nil, fmt.Errorf("upgrade: ensuring message counts on all mailboxes")
+		}
+	}
+
+	if !up.PasswordKeys {
+		log.Debug("upgrade: replacing stored cram-md5 state and scram salted passwords with scram keys")
+		err := acc.DB.Write(context.TODO(), func(tx *bstore.Tx) error {
+			err := bstore.QueryTx[Password](tx).ForEach(func(pw Password) error {
+				passwordKeysUpgrade(&pw)
+				return tx.Update(&pw)
+			})
+			if err != nil {
+				return err
+			}
+			up.PasswordKeys = true
+			if err := tx.Update(&up); err != nil {
+				return fmt.Errorf("marking upgrade done: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("upgrade: replacing stored password secrets with scram keys: %w", err)
 		}
 	}
 
@@ -2560,38 +2606,17 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 		var pw Password
 		pw.Hash = string(hash)
 
-		// CRAM-MD5 calculates an HMAC-MD5, with the password as key, over a per-attempt
-		// unique text that includes a timestamp. HMAC performs two hashes. Both times, the
-		// first block is based on the key/password. We hash those first blocks now, and
-		// store the hash state in the database. When we actually authenticate, we'll
-		// complete the HMAC by hashing only the text. We cannot store crypto/hmac's hash,
-		// because it does not expose its internal state and isn't a BinaryMarshaler.
-		// ../rfc/2104:121
-		pw.CRAMMD5.Ipad = md5.New()
-		pw.CRAMMD5.Opad = md5.New()
-		key := []byte(password)
-		if len(key) > 64 {
-			t := md5.Sum(key)
-			key = t[:]
-		}
-		ipad := make([]byte, md5.BlockSize)
-		opad := make([]byte, md5.BlockSize)
-		copy(ipad, key)
-		copy(opad, key)
-		for i := range ipad {
-			ipad[i] ^= 0x36
-			opad[i] ^= 0x5c
-		}
-		pw.CRAMMD5.Ipad.Write(ipad)
-		pw.CRAMMD5.Opad.Write(opad)
-
+		// Only what checks a password, nothing that can stand in for it: no CRAM-MD5
+		// state, and for SCRAM the keys rather than the salted password.
 		pw.SCRAMSHA1.Salt = scram.MakeRandom()
 		pw.SCRAMSHA1.Iterations = 2 * 4096
-		pw.SCRAMSHA1.SaltedPassword = scram.SaltPassword(sha1.New, password, pw.SCRAMSHA1.Salt, pw.SCRAMSHA1.Iterations)
+		salted := scram.SaltPassword(sha1.New, password, pw.SCRAMSHA1.Salt, pw.SCRAMSHA1.Iterations)
+		pw.SCRAMSHA1.StoredKey, pw.SCRAMSHA1.ServerKey = scram.Keys(sha1.New, salted)
 
 		pw.SCRAMSHA256.Salt = scram.MakeRandom()
 		pw.SCRAMSHA256.Iterations = 4096
-		pw.SCRAMSHA256.SaltedPassword = scram.SaltPassword(sha256.New, password, pw.SCRAMSHA256.Salt, pw.SCRAMSHA256.Iterations)
+		salted = scram.SaltPassword(sha256.New, password, pw.SCRAMSHA256.Salt, pw.SCRAMSHA256.Iterations)
+		pw.SCRAMSHA256.StoredKey, pw.SCRAMSHA256.ServerKey = scram.Keys(sha256.New, salted)
 
 		if err := tx.Insert(&pw); err != nil {
 			return fmt.Errorf("inserting new password: %v", err)

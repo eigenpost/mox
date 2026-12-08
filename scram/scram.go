@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"crypto/hmac"
 	cryptorand "crypto/rand"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
@@ -276,6 +277,25 @@ func (s *Server) ServerFirst(iterations int, salt []byte) (string, error) {
 // authorization requested is not acceptable, the server should call
 // FinishError instead.
 func (s *Server) Finish(clientFinal []byte, saltedPassword []byte) (serverFinal string, rerr error) {
+	storedKey, serverKey := Keys(s.h, saltedPassword)
+	return s.FinishKeys(clientFinal, storedKey, serverKey)
+}
+
+// Keys derives what a server stores for a password, RFC 5802 section 3:
+// StoredKey checks a client's proof, ServerKey proves the server to the
+// client. Unlike the salted password they come from, neither can produce a
+// client proof, so a copy of them signs in nowhere.
+func Keys(h func() hash.Hash, saltedPassword []byte) (storedKey, serverKey []byte) {
+	clientKey := hmac0(h, saltedPassword, "Client Key")
+	hh := h()
+	hh.Write(clientKey)
+	storedKey = hh.Sum(nil)
+	serverKey = hmac0(h, saltedPassword, "Server Key")
+	return storedKey, serverKey
+}
+
+// FinishKeys is Finish with the keys from Keys instead of the salted password.
+func (s *Server) FinishKeys(clientFinal []byte, storedKey, serverKey []byte) (serverFinal string, rerr error) {
 	p := newParser(clientFinal)
 	defer p.recover(&rerr)
 
@@ -303,18 +323,19 @@ func (s *Server) Finish(clientFinal []byte, saltedPassword []byte) (serverFinal 
 
 	authMsg := s.clientFirstBare + "," + s.serverFirst + "," + s.clientFinalWithoutProof
 
-	clientKey := hmac0(s.h, saltedPassword, "Client Key")
-	h := s.h()
-	h.Write(clientKey)
-	storedKey := h.Sum(nil)
-
+	// The proof is ClientKey XOR ClientSignature: recover ClientKey and check that
+	// its hash is the StoredKey, RFC 5802 section 3.
 	clientSig := hmac0(s.h, storedKey, authMsg)
-	xor(clientSig, clientKey) // Now clientProof.
-	if !bytes.Equal(clientSig, proof) {
+	if len(proof) != len(clientSig) {
+		return "e=" + string(ErrInvalidProof), ErrInvalidProof
+	}
+	xor(clientSig, proof) // Now ClientKey.
+	h := s.h()
+	h.Write(clientSig)
+	if subtle.ConstantTimeCompare(h.Sum(nil), storedKey) != 1 {
 		return "e=" + string(ErrInvalidProof), ErrInvalidProof
 	}
 
-	serverKey := hmac0(s.h, saltedPassword, "Server Key")
 	serverSig := hmac0(s.h, serverKey, authMsg)
 	return fmt.Sprintf("v=%s", base64.StdEncoding.EncodeToString(serverSig)), nil
 }

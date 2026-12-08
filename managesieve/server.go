@@ -901,7 +901,7 @@ func (c *conn) cmdAuthenticate() {
 			}
 			return nil
 		})
-		if err == bstore.ErrAbsent || err == nil && (len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.SaltedPassword) == 0) {
+		if err == bstore.ErrAbsent || err == nil && (len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.StoredKey) == 0) {
 			missingDerivedSecrets = true
 			c.log.Info("scram auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
 			xno("", "scram not possible")
@@ -912,7 +912,7 @@ func (c *conn) cmdAuthenticate() {
 		c.xwrite(quote(base64.StdEncoding.EncodeToString([]byte(s1))) + "\r\n")
 		c.xflush()
 		c2 := c.xreadSASLResponse()
-		s3, err := ss.Finish(c2, xscram.SaltedPassword)
+		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
 		if err != nil {
 			if errors.Is(err, scram.ErrInvalidProof) {
 				c.loginAttempt.Result = store.AuthBadCredentials

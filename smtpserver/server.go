@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/md5"
 	cryptorand "crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
@@ -1207,7 +1206,8 @@ func (c *conn) cmdHello(p *parser, ehlo bool) {
 			// authentication. The client should select the bare variant when TLS isn't
 			// present, and also not indicate the server supports the PLUS variant in that
 			// case, or it would trigger the mechanism downgrade detection.
-			mechs = "SCRAM-SHA-256-PLUS SCRAM-SHA-256 SCRAM-SHA-1-PLUS SCRAM-SHA-1 CRAM-MD5 PLAIN LOGIN"
+			// No CRAM-MD5: its stored secret signs in like the password itself.
+			mechs = "SCRAM-SHA-256-PLUS SCRAM-SHA-256 SCRAM-SHA-1-PLUS SCRAM-SHA-1 PLAIN LOGIN"
 		}
 		if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
 			mechs = "EXTERNAL " + mechs
@@ -1478,66 +1478,6 @@ func (c *conn) cmdAuth(p *parser) {
 		}
 		xcheckf(err, "verifying credentials")
 
-	case "CRAM-MD5":
-		la.AuthMech = strings.ToLower(mech)
-
-		p.xempty()
-
-		// ../rfc/2195:82
-		chal := fmt.Sprintf("<%d.%d@%s>", uint64(mox.CryptoRandInt()), time.Now().UnixNano(), mox.Conf.Static.HostnameDomain.ASCII)
-		c.xwritelinef("%d %s", smtp.C334ContinueAuth, base64.StdEncoding.EncodeToString([]byte(chal)))
-
-		resp := xreadContinuation()
-		t := strings.Split(string(resp), " ")
-		if len(t) != 2 || len(t[1]) != 2*md5.Size {
-			xsmtpUserErrorf(smtp.C501BadParamSyntax, smtp.SeProto5BadParams4, "malformed cram-md5 response")
-		}
-		username = norm.NFC.String(t[0])
-		la.LoginAddress = username
-		c.log.Debug("cram-md5 auth", slog.String("username", username))
-		var err error
-		account, la.AccountName, _, err = store.OpenEmail(c.log, username, false)
-		if err != nil && errors.Is(err, store.ErrUnknownCredentials) {
-			la.Result = store.AuthBadCredentials
-			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
-		}
-		xcheckf(err, "looking up address")
-		la.AccountName = account.Name
-		var ipadhash, opadhash hash.Hash
-		account.WithRLock(func() {
-			err := account.DB.Read(context.TODO(), func(tx *bstore.Tx) error {
-				password, err := bstore.QueryTx[store.Password](tx).Get()
-				if err == bstore.ErrAbsent {
-					c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-					xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
-				}
-				if err != nil {
-					return err
-				}
-
-				ipadhash = password.CRAMMD5.Ipad
-				opadhash = password.CRAMMD5.Opad
-				return nil
-			})
-			xcheckf(err, "tx read")
-		})
-		if ipadhash == nil || opadhash == nil {
-			missingDerivedSecrets = true
-			c.log.Info("cram-md5 auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
-			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
-		}
-
-		// ../rfc/2195:138 ../rfc/2104:142
-		ipadhash.Write([]byte(chal))
-		opadhash.Write(ipadhash.Sum(nil))
-		digest := fmt.Sprintf("%x", opadhash.Sum(nil))
-		if digest != t[1] {
-			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
-		}
-
 	case "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-1":
 		// todo: improve handling of errors during scram. e.g. invalid parameters. should we abort the imap command, or continue until the end and respond with a scram-level error?
 		// todo: use single implementation between ../imapserver/server.go and ../smtpserver/server.go
@@ -1602,7 +1542,7 @@ func (c *conn) cmdAuth(p *parser) {
 				default:
 					xsmtpServerErrorf(codes{smtp.C554TransactionFailed, smtp.SeSys3Other0}, "missing scram auth credentials case")
 				}
-				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.SaltedPassword) == 0 {
+				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.StoredKey) == 0 {
 					missingDerivedSecrets = true
 					c.log.Info("scram auth attempt without derived secrets set, save password again to store secrets", slog.String("address", username))
 					c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
@@ -1616,7 +1556,7 @@ func (c *conn) cmdAuth(p *parser) {
 		xcheckf(err, "scram first server step")
 		c.xwritelinef("%d %s", smtp.C334ContinueAuth, base64.StdEncoding.EncodeToString([]byte(s1))) // ../rfc/4954:187
 		c2 := xreadContinuation()
-		s3, err := ss.Finish(c2, xscram.SaltedPassword)
+		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
 		if len(s3) > 0 {
 			c.xwritelinef("%d %s", smtp.C334ContinueAuth, base64.StdEncoding.EncodeToString([]byte(s3))) // ../rfc/4954:187
 		}

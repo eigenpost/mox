@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -374,7 +375,6 @@ func TestSubmission(t *testing.T) {
 	authfns := []func(user, pass string, cs *tls.ConnectionState) sasl.Client{
 		func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientPlain(user, pass) },
 		func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientLogin(user, pass) },
-		func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientCRAMMD5(user, pass) },
 		func(user, pass string, cs *tls.ConnectionState) sasl.Client {
 			return sasl.NewClientSCRAMSHA1(user, pass, false)
 		},
@@ -403,6 +403,11 @@ func TestSubmission(t *testing.T) {
 		testAuth(fn, "system@mox.example", "test1234", &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
 		testAuth(fn, "system@mox.example", "bogus", &smtpclient.Error{Code: smtp.C535AuthBadCreds, Secode: smtp.SePol7AuthBadCreds8})
 	}
+
+	// CRAM-MD5 is gone: its stored secret signed in like the password. The client
+	// doesn't parse the enhanced status code during authentication.
+	testAuth(func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientCRAMMD5(user, pass) },
+		"mjl@mox.example", password0, &smtpclient.Error{Permanent: true, Code: smtp.C504ParamNotImpl})
 
 	// Create a certificate, register its public key with account, and make a tls
 	// client config that sends the certificate.
@@ -2245,10 +2250,11 @@ func TestSendKey(t *testing.T) {
 	expect(send(plain, "system@mox.example", systemKey+"x", "system@mox.example"), badCreds)
 	expect(send(plain, "system@mox.example", store.SendKeyPrefix+"guess", "system@mox.example"), badCreds)
 	// The client doesn't parse the enhanced status code after a multi-step exchange.
-	for _, fn := range []func(user, pass string, cs *tls.ConnectionState) sasl.Client{cram, scram} {
-		if err := send(fn, "system@mox.example", systemKey, "system@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C535AuthBadCreds {
-			t.Fatalf("send key over cram-md5 or scram: got %v, want 535", err)
-		}
+	if err := send(scram, "system@mox.example", systemKey, "system@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C535AuthBadCreds {
+		t.Fatalf("send key over scram: got %v, want 535", err)
+	}
+	if err := send(cram, "system@mox.example", systemKey, "system@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C504ParamNotImpl {
+		t.Fatalf("send key over cram-md5: got %v, want 504, the mechanism is gone", err)
 	}
 	// LoginDisabled beats a send key.
 	expect(send(plain, "disabled@mox.example", disabledKey, "disabled@mox.example"), &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})

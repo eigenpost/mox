@@ -2,14 +2,11 @@ package imapserver
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"hash"
 	"net"
 	"os"
@@ -18,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"golang.org/x/text/secure/precis"
 
 	"github.com/mjl-/mox/imapclient"
 	"github.com/mjl-/mox/mox-"
@@ -183,56 +178,22 @@ func testAuthenticateSCRAM(t *testing.T, tls bool, method string, h func() hash.
 	tc.close()
 }
 
+// CRAM-MD5 is gone: its stored secret signed in like the password. It is
+// neither advertised nor accepted.
 func TestAuthenticateCRAMMD5(t *testing.T) {
 	tc := start(t, false)
+	defer tc.close()
 
-	tc.transactf("no", "authenticate bogus ")
-	tc.transactf("bad", "authenticate CRAM-MD5 not base64...")
-	tc.transactf("bad", "authenticate CRAM-MD5 %s", base64.StdEncoding.EncodeToString([]byte("baddata")))
-	tc.transactf("bad", "authenticate CRAM-MD5 %s", base64.StdEncoding.EncodeToString([]byte("bad data")))
-
-	auth := func(status string, username, password string) {
-		t.Helper()
-
-		tc.client.WriteCommandf("", "authenticate CRAM-MD5")
-
-		xreadContinuation := func() []byte {
-			line, err := tc.client.ReadContinuation()
-			tcheck(t, err, "read continuation")
-			buf, err := base64.StdEncoding.DecodeString(line)
-			tc.check(err, "parsing base64 from remote")
-			return buf
-		}
-
-		chal := xreadContinuation()
-		pw, err := precis.OpaqueString.String(password)
-		if err == nil {
-			password = pw
-		}
-		h := hmac.New(md5.New, []byte(password))
-		h.Write([]byte(chal))
-		data := fmt.Sprintf("%s %x", username, h.Sum(nil))
-		tc.writelinef("%s", base64.StdEncoding.EncodeToString([]byte(data)))
-
-		resp, err := tc.client.ReadResponse()
-		tc.check(err, "read response")
-		if string(resp.Status) != strings.ToUpper(status) {
-			tc.t.Fatalf("got status %q, expected %q", resp.Status, strings.ToUpper(status))
+	tc.transactf("ok", "capability")
+	var caps imapclient.UntaggedCapability
+	tuntagged(t, tc.lastResponse.Untagged[0], &caps)
+	for _, c := range caps {
+		if strings.EqualFold(string(c), "AUTH=CRAM-MD5") {
+			t.Fatalf("capabilities %v still include AUTH=CRAM-MD5", caps)
 		}
 	}
-
-	auth("no", "mjl@mox.example", "badpass")
-	auth("no", "mjl@mox.example", "")
-	auth("no", "other@mox.example", password0)
-
-	auth("ok", "mjl@mox.example", password0)
-
-	tc.close()
-
-	// NFD username, with PRECIS-cleaned password.
-	tc = start(t, false)
-	auth("ok", "mo\u0301x@mox.example", password1)
-	tc.close()
+	tc.transactf("no", "authenticate CRAM-MD5")
+	tc.transactf("ok", "authenticate plain %s", base64.StdEncoding.EncodeToString([]byte("\u0000mjl@mox.example\u0000"+password0)))
 }
 
 func TestAuthenticateTLSClientCert(t *testing.T) {
@@ -410,7 +371,7 @@ func TestSystemAccount(t *testing.T) {
 	tc.transactf("no", "login system@mox.example test1234")
 	tc.xcode(nil)
 
-	// SCRAM and CRAM-MD5 check the password without OpenEmailAuth; they must refuse too.
+	// SCRAM checks the password without OpenEmailAuth; it must refuse too.
 	sc := scram.NewClient(sha256.New, "system@mox.example", "", false, nil)
 	clientFirst, err := sc.ClientFirst()
 	tcheck(t, err, "scram client first")
@@ -432,20 +393,6 @@ func TestSystemAccount(t *testing.T) {
 	tcheck(t, err, "read response")
 	if resp.Status != "NO" {
 		t.Fatalf("scram-sha-256 sign-in to system account: got %q, want NO", resp.Status)
-	}
-
-	tc.client.WriteCommandf("", "authenticate CRAM-MD5")
-	line, err = tc.client.ReadContinuation()
-	tcheck(t, err, "read continuation")
-	chal, err := base64.StdEncoding.DecodeString(line)
-	tcheck(t, err, "decode challenge")
-	h := hmac.New(md5.New, []byte("test1234"))
-	h.Write(chal)
-	tc.writelinef("%s", base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "system@mox.example %x", h.Sum(nil))))
-	resp, err = tc.client.ReadResponse()
-	tcheck(t, err, "read response")
-	if resp.Status != "NO" {
-		t.Fatalf("cram-md5 sign-in to system account: got %q, want NO", resp.Status)
 	}
 
 	// Login attempts are written in the background.

@@ -600,8 +600,7 @@ func printClientConfig(d dns.Domain) {
 To prevent authentication mechanism downgrade attempts that may result in
 clients sending plain text passwords to a MitM, clients should always be
 explicitly configured with the most secure authentication mechanism supported,
-the first of: SCRAM-SHA-256-PLUS, SCRAM-SHA-1-PLUS, SCRAM-SHA-256, SCRAM-SHA-1,
-CRAM-MD5.
+the first of: SCRAM-SHA-256-PLUS, SCRAM-SHA-1-PLUS, SCRAM-SHA-256, SCRAM-SHA-1.
 `)
 }
 
@@ -1929,10 +1928,11 @@ func cmdSetaccountpassword(c *cmd) {
 	c.params = "account"
 	c.help = `Set new password an account.
 
-The password is read from stdin. Secrets derived from the password, but not the
-password itself, are stored in the account database. The stored secrets are for
-authentication with: scram-sha-256, scram-sha-1, cram-md5, plain text (bcrypt
-hash).
+The password is read from stdin. Values derived from the password, but not the
+password itself, are stored in the account database: a bcrypt hash for plain
+text authentication, and SCRAM keys for scram-sha-256 and scram-sha-1. None of
+them can be used to sign in. CRAM-MD5 isn't offered: its stored secret would sign
+in like the password.
 
 The parameter is an account name, as configured under Accounts in domains.conf
 and as present in the data/accounts/ directory, not a configured email address
