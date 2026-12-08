@@ -1105,7 +1105,7 @@ func (c *conn) tlsClientAuthVerifyPeerCertParsed(cert *x509.Certificate) error {
 	c.loginAttempt.AccountName = accName
 	if err != nil {
 		if errors.Is(err, store.ErrLoginDisabled) {
-			c.loginAttempt.Result = store.AuthLoginDisabled
+			c.loginAttempt.Result = store.LoginRefusedResult(err)
 		}
 		// note: we cannot send a more helpful error message to the client.
 		return fmt.Errorf("opening account for address %s for public key %s: %w", pubKey.LoginAddress, fp, err)
@@ -2893,11 +2893,11 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 
 	if accConf, ok := account.Conf(); !ok {
 		xserverErrorf("cannot get account config")
-	} else if accConf.LoginDisabled != "" {
-		c.loginAttempt.Result = store.AuthLoginDisabled
+	} else if err := store.LoginRefused(accConf); err != nil {
+		c.loginAttempt.Result = store.LoginRefusedResult(err)
 		c.log.Info("account login disabled", slog.String("username", username))
 		// No AUTHENTICATIONFAILED code, clients could prompt users for different password.
-		xuserErrorf("%w: %s", store.ErrLoginDisabled, accConf.LoginDisabled)
+		xuserErrorf("%w", err)
 	}
 
 	// We may already have TLS credentials. They won't have been enabled, or we could
@@ -2992,7 +2992,7 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 			code = "AUTHENTICATIONFAILED"
 			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
 		} else if errors.Is(err, store.ErrLoginDisabled) {
-			c.loginAttempt.Result = store.AuthLoginDisabled
+			c.loginAttempt.Result = store.LoginRefusedResult(err)
 			c.log.Info("account login disabled", slog.String("username", username))
 			// There is no specific code for "account disabled" in IMAP. AUTHORIZATIONFAILED is
 			// not a good idea, it will prompt users for a password. ALERT seems reasonable,

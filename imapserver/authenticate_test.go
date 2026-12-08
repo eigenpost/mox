@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -378,5 +379,76 @@ func TestAuthenticateTLSClientCert(t *testing.T) {
 	}
 	if alert, ok := mox.AsTLSAlert(err); !ok || alert != 42 {
 		t.Fatalf("got err %#v, expected tls 'bad certificate' alert", err)
+	}
+}
+
+// A system account's password works on no sign-in method; the account exists
+// only to receive and, with a send key, to submit.
+func TestSystemAccount(t *testing.T) {
+	tc := start(t, false)
+	defer tc.close()
+
+	acc, err := store.OpenAccount(pkglog, "system", false)
+	tcheck(t, err, "open account")
+	err = acc.SetPassword(pkglog, "test1234")
+	tcheck(t, err, "set password")
+	err = acc.Close()
+	tcheck(t, err, "close account")
+
+	tc.transactf("no", "authenticate plain %s", base64.StdEncoding.EncodeToString([]byte("\u0000system@mox.example\u0000test1234")))
+	tc.xcode(nil)
+	tc.transactf("no", "authenticate plain %s", base64.StdEncoding.EncodeToString([]byte("\u0000system@mox.example\u0000bogus")))
+	tc.xcodeWord("AUTHENTICATIONFAILED")
+	tc.transactf("no", "login system@mox.example test1234")
+	tc.xcode(nil)
+
+	// SCRAM and CRAM-MD5 check the password without OpenEmailAuth; they must refuse too.
+	sc := scram.NewClient(sha256.New, "system@mox.example", "", false, nil)
+	clientFirst, err := sc.ClientFirst()
+	tcheck(t, err, "scram client first")
+	tc.client.WriteCommandf("", "authenticate SCRAM-SHA-256 %s", base64.StdEncoding.EncodeToString([]byte(clientFirst)))
+	line, err := tc.client.ReadContinuation()
+	tcheck(t, err, "read server first")
+	serverFirst, err := base64.StdEncoding.DecodeString(line)
+	tcheck(t, err, "decode server first")
+	clientFinal, err := sc.ServerFirst(serverFirst, "test1234")
+	tcheck(t, err, "scram client final")
+	tc.writelinef("%s", base64.StdEncoding.EncodeToString([]byte(clientFinal)))
+	line, err = tc.client.ReadContinuation()
+	tcheck(t, err, "read server final")
+	serverFinal, err := base64.StdEncoding.DecodeString(line)
+	tcheck(t, err, "decode server final")
+	tcheck(t, sc.ServerFinal(serverFinal), "scram proof, the password is right")
+	tc.writelinef("")
+	resp, err := tc.client.ReadResponse()
+	tcheck(t, err, "read response")
+	if resp.Status != "NO" {
+		t.Fatalf("scram-sha-256 sign-in to system account: got %q, want NO", resp.Status)
+	}
+
+	tc.client.WriteCommandf("", "authenticate CRAM-MD5")
+	line, err = tc.client.ReadContinuation()
+	tcheck(t, err, "read continuation")
+	chal, err := base64.StdEncoding.DecodeString(line)
+	tcheck(t, err, "decode challenge")
+	h := hmac.New(md5.New, []byte("test1234"))
+	h.Write(chal)
+	tc.writelinef("%s", base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "system@mox.example %x", h.Sum(nil))))
+	resp, err = tc.client.ReadResponse()
+	tcheck(t, err, "read response")
+	if resp.Status != "NO" {
+		t.Fatalf("cram-md5 sign-in to system account: got %q, want NO", resp.Status)
+	}
+
+	// Login attempts are written in the background.
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		las, err := store.LoginAttemptList(context.Background(), "system", 10)
+		tcheck(t, err, "list login attempts")
+		if slices.ContainsFunc(las, func(la store.LoginAttempt) bool { return la.Result == store.AuthSystemAccount }) {
+			break
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatalf("no login attempt recorded with result %q: %v", store.AuthSystemAccount, las)
+		}
 	}
 }

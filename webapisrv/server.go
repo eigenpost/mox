@@ -439,7 +439,7 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			la.Result = store.AuthBadCredentials
 			msg := "use http basic auth with email address as username"
 			if errors.Is(err, store.ErrLoginDisabled) {
-				la.Result = store.AuthLoginDisabled
+				la.Result = store.LoginRefusedResult(err)
 				msg = "login is disabled for this account"
 			}
 			w.Header().Set("WWW-Authenticate", "Basic realm=webapi")

@@ -84,12 +84,14 @@ func setup(t *testing.T) {
 	os.RemoveAll("../testdata/managesieve/data")
 	err := store.Init(ctxbg)
 	tcheck(t, err, "store init")
-	acc, err := store.OpenAccount(pkglog, "mjl", false)
-	tcheck(t, err, "open account")
-	err = acc.SetPassword(pkglog, password)
-	tcheck(t, err, "set password")
-	err = acc.Close()
-	tcheck(t, err, "close account")
+	for _, name := range []string{"mjl", "system"} {
+		acc, err := store.OpenAccount(pkglog, name, false)
+		tcheck(t, err, "open account")
+		err = acc.SetPassword(pkglog, password)
+		tcheck(t, err, "set password")
+		err = acc.Close()
+		tcheck(t, err, "close account")
+	}
 	initialized = true
 }
 
@@ -403,4 +405,25 @@ func TestScram(t *testing.T) {
 	tc.write(`AUTHENTICATE "PLAIN"` + "\r\n")
 	tc.readLine()
 	tc.cmd(`"*"`, `NO "authentication aborted"`)
+}
+
+// A system account's password is refused, by PLAIN and by SCRAM, which checks
+// the password on its own path.
+func TestSystemAccount(t *testing.T) {
+	tc := start(t, nil, true)
+	defer tc.close()
+	tc.response()
+	refused := `NO "login disabled for account: system mailbox"`
+	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("system@mox.example", password)+`"`, refused)
+	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("system@mox.example", "wrong")+`"`, `NO "bad credentials"`)
+
+	sc := scram.NewClient(sha256.New, "system@mox.example", "", false, nil)
+	clientFirst, err := sc.ClientFirst()
+	tcheck(t, err, "scram client first")
+	tc.write(fmt.Sprintf(`AUTHENTICATE "SCRAM-SHA-256" "%s"`+"\r\n", base64.StdEncoding.EncodeToString([]byte(clientFirst))))
+	serverFirst, err := base64.StdEncoding.DecodeString(strings.Trim(tc.readLine(), `"`))
+	tcheck(t, err, "decode server first")
+	clientFinal, err := sc.ServerFirst(serverFirst, password)
+	tcheck(t, err, "scram server first")
+	tc.cmd(`"`+base64.StdEncoding.EncodeToString([]byte(clientFinal))+`"`, refused)
 }

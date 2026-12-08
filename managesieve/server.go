@@ -936,10 +936,10 @@ func (c *conn) cmdAuthenticate() {
 
 	if accConf, ok := acc.Conf(); !ok {
 		xno("", "cannot get account config")
-	} else if accConf.LoginDisabled != "" {
-		c.loginAttempt.Result = store.AuthLoginDisabled
+	} else if err := store.LoginRefused(accConf); err != nil {
+		c.loginAttempt.Result = store.LoginRefusedResult(err)
 		c.log.Info("account login disabled", slog.String("username", username))
-		xno("", "%s: %s", store.ErrLoginDisabled, accConf.LoginDisabled)
+		xno("", "%s", err)
 	}
 
 	c.authFailed = 0

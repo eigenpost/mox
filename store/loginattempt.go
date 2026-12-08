@@ -95,6 +95,7 @@ const (
 	AuthBadChannelBinding AuthResult = "badchanbind"
 	AuthBadProtocol       AuthResult = "badprotocol"
 	AuthLoginDisabled     AuthResult = "logindisabled"
+	AuthSystemAccount     AuthResult = "system" // Password used on a system account, whose apps should use a send key.
 	AuthError             AuthResult = "error"
 	AuthAborted           AuthResult = "aborted"
 )

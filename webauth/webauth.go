@@ -278,7 +278,7 @@ func Login(ctx context.Context, log mlog.Log, sessionAuth SessionAuth, kind, coo
 		store.LoginAttemptAdd(context.Background(), log, la)
 	}()
 	if disabled {
-		la.Result = store.AuthLoginDisabled
+		la.Result = store.LoginRefusedResult(err)
 		return "", &sherpa.Error{Code: "user:loginFailed", Message: err.Error()}
 	} else if err != nil {
 		la.Result = store.AuthError

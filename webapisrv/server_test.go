@@ -157,6 +157,15 @@ func TestServer(t *testing.T) {
 	testHTTPHdrsBody(s, "POST", "/v0/Send", map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("disabled@mox.example:test1234"))}, "", http.StatusUnauthorized, false, "", "")
 	testHTTPHdrsBody(s, "POST", "/v0/Send", map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("disabled@mox.example:bogus"))}, "", http.StatusUnauthorized, false, "", "")
 
+	// Nor to a system account.
+	acc3, err := store.OpenAccount(log, "system", false)
+	tcheckf(t, err, "open account")
+	err = acc3.SetPassword(log, "test1234")
+	tcheckf(t, err, "set password")
+	err = acc3.Close()
+	tcheckf(t, err, "close account")
+	testHTTPHdrsBody(s, "POST", "/v0/Send", map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("system@mox.example:test1234"))}, "", http.StatusUnauthorized, false, "", "")
+
 	// Request with missing X-Forwarded-For.
 	sfwd := NewServer(100*1024, "/webapi/", true).(server)
 	testHTTPHdrsBody(sfwd, "POST", "/v0/Send", map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("mjl@mox.example:badpassword"))}, "", http.StatusInternalServerError, false, "", "")

@@ -1117,8 +1117,10 @@ func OpenAccount(log mlog.Log, name string, checkLoginDisabled bool) (*Account, 
 
 	if a, ok := mox.Conf.Account(name); !ok {
 		return nil, ErrAccountUnknown
-	} else if checkLoginDisabled && a.LoginDisabled != "" {
-		return nil, fmt.Errorf("%w: %s", ErrLoginDisabled, a.LoginDisabled)
+	} else if checkLoginDisabled {
+		if err := LoginRefused(a); err != nil {
+			return nil, err
+		}
 	}
 
 	acc, err := openAccount(log, name)
@@ -3305,8 +3307,8 @@ func OpenEmailAuth(log mlog.Log, email string, password string, checkLoginDisabl
 		conf, aok := acc.Conf()
 		if !aok {
 			return nil, "", fmt.Errorf("cannot find config for account")
-		} else if conf.LoginDisabled != "" {
-			return nil, "", fmt.Errorf("%w: %s", ErrLoginDisabled, conf.LoginDisabled)
+		} else if err := LoginRefused(conf); err != nil {
+			return nil, "", err
 		}
 	}
 	authCache.Lock()

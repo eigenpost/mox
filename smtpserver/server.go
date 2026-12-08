@@ -553,7 +553,7 @@ func (c *conn) tlsClientAuthVerifyPeerCertParsed(cert *x509.Certificate) error {
 	la.AccountName = accName
 	if err != nil {
 		if errors.Is(err, store.ErrLoginDisabled) {
-			la.Result = store.AuthLoginDisabled
+			la.Result = store.LoginRefusedResult(err)
 		}
 		return fmt.Errorf("opening account for address %s for public key %s: %w", pubKey.LoginAddress, fp, err)
 	}
@@ -1657,10 +1657,10 @@ func (c *conn) cmdAuth(p *parser) {
 
 	if accConf, ok := account.Conf(); !ok {
 		xcheckf(errors.New("cannot find account"), "get account config")
-	} else if accConf.LoginDisabled != "" {
-		la.Result = store.AuthLoginDisabled
+	} else if err := store.LoginRefused(accConf); err != nil {
+		la.Result = store.LoginRefusedResult(err)
 		c.log.Info("account login disabled", slog.String("username", username))
-		xsmtpUserErrorf(smtp.C525AccountDisabled, smtp.SePol7AccountDisabled13, "%w: %s", store.ErrLoginDisabled, accConf.LoginDisabled)
+		xsmtpUserErrorf(smtp.C525AccountDisabled, smtp.SePol7AccountDisabled13, "%w", err)
 	}
 
 	// We may already have TLS credentials. We allow an additional SASL authentication,

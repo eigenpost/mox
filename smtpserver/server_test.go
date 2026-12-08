@@ -360,12 +360,14 @@ func TestSubmission(t *testing.T) {
 		})
 	}
 
-	acc, err := store.OpenAccount(pkglog, "disabled", false)
-	tcheck(t, err, "open account")
-	err = acc.SetPassword(pkglog, "test1234")
-	tcheck(t, err, "set password")
-	err = acc.Close()
-	tcheck(t, err, "close account")
+	for _, name := range []string{"disabled", "system"} {
+		acc, err := store.OpenAccount(pkglog, name, false)
+		tcheck(t, err, "open account")
+		err = acc.SetPassword(pkglog, "test1234")
+		tcheck(t, err, "set password")
+		err = acc.Close()
+		tcheck(t, err, "close account")
+	}
 
 	ts.submission = true
 	testAuth(nil, "", "", &smtpclient.Error{Permanent: true, Code: smtp.C530SecurityRequired, Secode: smtp.SePol7Other0})
@@ -397,6 +399,9 @@ func TestSubmission(t *testing.T) {
 		testAuth(fn, "mo\u0301x@mox.example", password1, nil)
 		testAuth(fn, "disabled@mox.example", "test1234", &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
 		testAuth(fn, "disabled@mox.example", "bogus", &smtpclient.Error{Code: smtp.C535AuthBadCreds, Secode: smtp.SePol7AuthBadCreds8})
+		// A system account's password is refused by every method; its apps use a send key.
+		testAuth(fn, "system@mox.example", "test1234", &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
+		testAuth(fn, "system@mox.example", "bogus", &smtpclient.Error{Code: smtp.C535AuthBadCreds, Secode: smtp.SePol7AuthBadCreds8})
 	}
 
 	// Create a certificate, register its public key with account, and make a tls
@@ -449,6 +454,21 @@ func TestSubmission(t *testing.T) {
 	}, "", "", nil)
 	ts.immediateTLS = true
 	ts.clientCert = nil
+
+	// A client certificate doesn't open a system account either.
+	systemCert := fakeCert(ts.t, true)
+	systemPubKey, err := store.ParseTLSPublicKeyCert(systemCert.Certificate[0])
+	tcheck(t, err, "parse certificate")
+	systemPubKey.Account = "system"
+	systemPubKey.LoginAddress = "system@mox.example"
+	systemPubKey.NoIMAPPreauth = true
+	err = store.TLSPublicKeyAdd(ctxbg, &systemPubKey)
+	tcheck(t, err, "add tls public key to system account")
+	ts.clientConfig.Certificates = []tls.Certificate{systemCert}
+	testAuth(func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientExternal(user)
+	}, "", "", &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
+	ts.clientConfig.Certificates = []tls.Certificate{clientCert0}
 
 	// Add a client session cache, so our connections will be resumed. We are testing
 	// that the credentials are applied to resumed connections too.

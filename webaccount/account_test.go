@@ -167,6 +167,15 @@ func TestAccount(t *testing.T) {
 	tneedErrorCode(t, "user:loginFailed", func() { api.Login(loginctx2, loginCookie2.Value, "disabled@mox.example", "test1234") })
 	tneedErrorCode(t, "user:loginFailed", func() { api.Login(loginctx2, loginCookie2.Value, "disabled@mox.example", "bogus") })
 
+	// A system account's password doesn't open a web session either.
+	acc3, err := store.OpenAccount(log, "system", false)
+	tcheck(t, err, "open account")
+	err = acc3.SetPassword(log, "test1234")
+	tcheck(t, err, "set password")
+	err = acc3.Close()
+	tcheck(t, err, "close account")
+	tneedErrorCode(t, "user:loginFailed", func() { api.Login(loginctx2, loginCookie2.Value, "system@mox.example", "test1234") })
+
 	type httpHeaders [][2]string
 	ctJSON := [2]string{"Content-Type", "application/json; charset=utf-8"}
 

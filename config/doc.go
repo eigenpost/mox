@@ -1122,6 +1122,12 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 			# (optional)
 			LoginDisabled:
 
+			# A system account is used by software, not a person: its password is refused on
+			# every protocol and sign-in method, as with LoginDisabled. It can still submit
+			# messages with one of its send keys. Incoming deliveries are accepted as normal.
+			# (optional)
+			System: false
+
 			# Default domain for account. Deprecated behaviour: If a destination is not a full
 			# address but only a localpart, this domain is added to form a full address.
 			Domain:
