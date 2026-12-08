@@ -68,6 +68,10 @@ any parameters. Followed by the help and usage information for each command.
 	mox config account rm account
 	mox config account disable account message
 	mox config account enable account
+	mox config account system account on|off
+	mox config sendkey add account name
+	mox config sendkey list account
+	mox config sendkey rm account id
 	mox config address add address account
 	mox config address rm address
 	mox config domain add [-disabled] domain account [localpart]
@@ -1002,6 +1006,42 @@ Enable login again for an account.
 Login attempts by the user no long result in an error message.
 
 	usage: mox config account enable account
+
+# mox config account system
+
+Mark an account as a system account, used by software, or not.
+
+The password of a system account is refused on every protocol and sign-in
+method. Its apps submit messages with a send key, see "mox config sendkey add".
+Incoming email is still accepted. Turning it on ends the account's web
+sessions; turning it off makes the password work again.
+
+	usage: mox config account system account on|off
+
+# mox config sendkey add
+
+Add a send key, with which software submits messages as the account.
+
+A send key is used as the password with SASL PLAIN or LOGIN on submission, and
+is refused everywhere else. It works for system accounts, whose password is
+refused. Name the app that will hold it, it shows in login attempts. The key is
+printed once and can't be shown again.
+
+	usage: mox config sendkey add account name
+
+# mox config sendkey list
+
+List the send keys of an account, without the keys.
+
+	usage: mox config sendkey list account
+
+# mox config sendkey rm
+
+Remove a send key of an account. It stops working at once.
+
+The id is listed by "mox config sendkey list".
+
+	usage: mox config sendkey rm account id
 
 # mox config address add
 

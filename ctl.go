@@ -1115,6 +1115,103 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		xctl.xcheck(err, "enabling account")
 		xctl.xwriteok()
 
+	case "accountsystem":
+		/* protocol:
+		> "accountsystem"
+		> account
+		> "true" or "false"
+		< "ok" or error
+		*/
+		account := xctl.xread()
+		system := xctl.xread() == "true"
+
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+
+		err = admin.AccountSave(ctx, account, func(acc *config.Account) {
+			acc.System = system
+		})
+		xctl.xcheck(err, "saving account")
+
+		if system {
+			err = acc.SessionsClear(ctx, xctl.log)
+			xctl.xcheck(err, "clearing active web sessions")
+		}
+		xctl.xwriteok()
+
+	case "sendkeyadd":
+		/* protocol:
+		> "sendkeyadd"
+		> account
+		> name
+		< "ok" or error
+		< key
+		*/
+		account := xctl.xread()
+		name := xctl.xread()
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+		key, _, err := acc.SendKeyCreate(ctx, name)
+		xctl.xcheck(err, "adding send key")
+		xctl.xwriteok()
+		xctl.xwrite(key)
+
+	case "sendkeylist":
+		/* protocol:
+		> "sendkeylist"
+		> account
+		< "ok" or error
+		< stream
+		*/
+		account := xctl.xread()
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+		keys, err := acc.SendKeys(ctx)
+		xctl.xcheck(err, "listing send keys")
+		xctl.xwriteok()
+		xw := xctl.writer()
+		fmt.Fprintf(xw, "# id, name, created, last used (%d)\n", len(keys))
+		for _, k := range keys {
+			lastUsed := "-"
+			if !k.LastUsed.IsZero() {
+				lastUsed = k.LastUsed.Format(time.RFC3339)
+			}
+			fmt.Fprintf(xw, "%d\t%q\t%s\t%s\n", k.ID, k.Name, k.Created.Format(time.RFC3339), lastUsed)
+		}
+		xw.xclose()
+
+	case "sendkeyrm":
+		/* protocol:
+		> "sendkeyrm"
+		> account
+		> id
+		< "ok" or error
+		*/
+		account := xctl.xread()
+		id, err := strconv.ParseInt(xctl.xread(), 10, 64)
+		xctl.xcheck(err, "parsing id")
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+		err = acc.SendKeyRemove(ctx, id)
+		xctl.xcheck(err, "removing send key")
+		xctl.xwriteok()
+
 	case "tlspubkeylist":
 		/* protocol:
 		> "tlspubkeylist"

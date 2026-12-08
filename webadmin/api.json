@@ -743,6 +743,97 @@
 			"Returns": []
 		},
 		{
+			"Name": "AccountSystemSave",
+			"Docs": "AccountSystemSave marks an account as used by software: its password then\nopens nothing, and it submits only with a send key. Turning it on ends the\naccount's web sessions; turning it off makes the password work again.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "system",
+					"Typewords": [
+						"bool"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "SendKeyCreate",
+			"Docs": "SendKeyCreate adds a send key, with which the account can submit messages\nwithout its password. The key is returned only here and can't be shown again.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "name",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "key",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "sendKey",
+					"Typewords": [
+						"SendKeyInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "SendKeys",
+			"Docs": "SendKeys lists an account's send keys, without the keys.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"SendKeyInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "SendKeyRemove",
+			"Docs": "SendKeyRemove removes a send key. It stops working at once.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "id",
+					"Typewords": [
+						"int64"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "AccountSuppressionList",
 			"Docs": "AccountSuppressionList lists the addresses an account's outgoing mail isn't\ndelivered to, as the account's own SuppressionList does.",
 			"Params": [
@@ -4232,6 +4323,13 @@
 					]
 				},
 				{
+					"Name": "System",
+					"Docs": "",
+					"Typewords": [
+						"bool"
+					]
+				},
+				{
 					"Name": "Domain",
 					"Docs": "",
 					"Typewords": [
@@ -5403,6 +5501,40 @@
 					"Typewords": [
 						"[]",
 						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "SendKeyInfo",
+			"Docs": "SendKeyInfo is a send key without its hash, for listing.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Name",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Created",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastUsed",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
 					]
 				}
 			]
@@ -7879,6 +8011,11 @@
 					"Name": "AuthLoginDisabled",
 					"Value": "logindisabled",
 					"Docs": ""
+				},
+				{
+					"Name": "AuthSystemAccount",
+					"Value": "system",
+					"Docs": "Password used on a system account, whose apps should use a send key."
 				},
 				{
 					"Name": "AuthError",

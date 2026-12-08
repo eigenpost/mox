@@ -150,6 +150,10 @@ var commands = []struct {
 	{"config account rm", cmdConfigAccountRemove},
 	{"config account disable", cmdConfigAccountDisable},
 	{"config account enable", cmdConfigAccountEnable},
+	{"config account system", cmdConfigAccountSystem},
+	{"config sendkey add", cmdConfigSendkeyAdd},
+	{"config sendkey list", cmdConfigSendkeyList},
+	{"config sendkey rm", cmdConfigSendkeyRemove},
 	{"config address add", cmdConfigAddressAdd},
 	{"config address rm", cmdConfigAddressRemove},
 	{"config domain add", cmdConfigDomainAdd},
@@ -1061,6 +1065,103 @@ func ctlcmdConfigAccountDisabled(ctl *ctl, account, loginDisabled string) {
 	ctl.xwrite("accountdisabled")
 	ctl.xwrite(account)
 	ctl.xwrite(loginDisabled)
+	ctl.xreadok()
+}
+
+func cmdConfigAccountSystem(c *cmd) {
+	c.params = "account on|off"
+	c.help = `Mark an account as a system account, used by software, or not.
+
+The password of a system account is refused on every protocol and sign-in
+method. Its apps submit messages with a send key, see "mox config sendkey add".
+Incoming email is still accepted. Turning it on ends the account's web
+sessions; turning it off makes the password work again.
+`
+	args := c.Parse()
+	if len(args) != 2 || args[1] != "on" && args[1] != "off" {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	ctlcmdConfigAccountSystem(xctl(), args[0], args[1] == "on")
+	fmt.Printf("system account %s\n", args[1])
+}
+
+func ctlcmdConfigAccountSystem(ctl *ctl, account string, system bool) {
+	ctl.xwrite("accountsystem")
+	ctl.xwrite(account)
+	ctl.xwrite(fmt.Sprint(system))
+	ctl.xreadok()
+}
+
+func cmdConfigSendkeyAdd(c *cmd) {
+	c.params = "account name"
+	c.help = `Add a send key, with which software submits messages as the account.
+
+A send key is used as the password with SASL PLAIN or LOGIN on submission, and
+is refused everywhere else. It works for system accounts, whose password is
+refused. Name the app that will hold it, it shows in login attempts. The key is
+printed once and can't be shown again.
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	fmt.Println(ctlcmdConfigSendkeyAdd(xctl(), args[0], args[1]))
+}
+
+func ctlcmdConfigSendkeyAdd(ctl *ctl, account, name string) string {
+	ctl.xwrite("sendkeyadd")
+	ctl.xwrite(account)
+	ctl.xwrite(name)
+	ctl.xreadok()
+	return ctl.xread()
+}
+
+func cmdConfigSendkeyList(c *cmd) {
+	c.params = "account"
+	c.help = `List the send keys of an account, without the keys.
+`
+	args := c.Parse()
+	if len(args) != 1 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	ctlcmdConfigSendkeyList(xctl(), args[0])
+}
+
+func ctlcmdConfigSendkeyList(ctl *ctl, account string) {
+	ctl.xwrite("sendkeylist")
+	ctl.xwrite(account)
+	ctl.xreadok()
+	ctl.xstreamto(os.Stdout)
+}
+
+func cmdConfigSendkeyRemove(c *cmd) {
+	c.params = "account id"
+	c.help = `Remove a send key of an account. It stops working at once.
+
+The id is listed by "mox config sendkey list".
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+	id, err := strconv.ParseInt(args[1], 10, 64)
+	xcheckf(err, "parsing id")
+
+	mustLoadConfig()
+	ctlcmdConfigSendkeyRemove(xctl(), args[0], id)
+	fmt.Println("send key removed")
+}
+
+func ctlcmdConfigSendkeyRemove(ctl *ctl, account string, id int64) {
+	ctl.xwrite("sendkeyrm")
+	ctl.xwrite(account)
+	ctl.xwrite(fmt.Sprint(id))
 	ctl.xreadok()
 }
 

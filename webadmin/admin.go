@@ -2012,6 +2012,9 @@ func (Admin) SetPassword(ctx context.Context, accountName, password string) {
 	if len(password) < 8 {
 		xusererrorf(ctx, "message must be at least 8 characters")
 	}
+	if store.IsSendKey(password) {
+		xusererrorf(ctx, "password must not start with %q", store.SendKeyPrefix)
+	}
 	acc, err := store.OpenAccount(log, accountName, false)
 	xcheckf(ctx, err, "open account")
 	defer func() {
@@ -2052,6 +2055,84 @@ func (Admin) AccountLoginDisabledSave(ctx context.Context, accountName string, l
 
 	err = acc.SessionsClear(ctx, log)
 	xcheckf(ctx, err, "removing current sessions")
+}
+
+// AccountSystemSave marks an account as used by software: its password then
+// opens nothing, and it submits only with a send key. Turning it on ends the
+// account's web sessions; turning it off makes the password work again.
+func (Admin) AccountSystemSave(ctx context.Context, accountName string, system bool) {
+	log := pkglog.WithContext(ctx)
+	xcheckaccount(ctx, accountName)
+
+	acc, err := store.OpenAccount(log, accountName, false)
+	xcheckf(ctx, err, "open account")
+	defer func() {
+		err := acc.Close()
+		log.Check(err, "closing account")
+	}()
+
+	err = admin.AccountSave(ctx, accountName, func(acc *config.Account) {
+		acc.System = system
+	})
+	xcheckf(ctx, err, "saving system account")
+
+	if system {
+		err = acc.SessionsClear(ctx, log)
+		xcheckf(ctx, err, "removing current sessions")
+	}
+}
+
+// xopenAccount opens a configured account, failing with a user error for an
+// unknown one. The caller closes it.
+func xopenAccount(ctx context.Context, accountName string) *store.Account {
+	xcheckaccount(ctx, accountName)
+	acc, err := store.OpenAccount(pkglog.WithContext(ctx), accountName, false)
+	xcheckf(ctx, err, "open account")
+	return acc
+}
+
+// xcheckSendKeyErr turns a send key's refusals into user errors.
+func xcheckSendKeyErr(ctx context.Context, err error, action string) {
+	if errors.Is(err, store.ErrSendKeyName) || errors.Is(err, store.ErrSendKeyExists) || errors.Is(err, store.ErrSendKeyUnknown) {
+		xcheckuserf(ctx, err, "%s", action)
+	}
+	xcheckf(ctx, err, "%s", action)
+}
+
+// SendKeyCreate adds a send key, with which the account can submit messages
+// without its password. The key is returned only here and can't be shown again.
+func (Admin) SendKeyCreate(ctx context.Context, accountName, name string) (key string, sendKey store.SendKeyInfo) {
+	acc := xopenAccount(ctx, accountName)
+	defer func() {
+		err := acc.Close()
+		pkglog.WithContext(ctx).Check(err, "closing account")
+	}()
+	key, sendKey, err := acc.SendKeyCreate(ctx, name)
+	xcheckSendKeyErr(ctx, err, "creating send key")
+	return key, sendKey
+}
+
+// SendKeys lists an account's send keys, without the keys.
+func (Admin) SendKeys(ctx context.Context, accountName string) []store.SendKeyInfo {
+	acc := xopenAccount(ctx, accountName)
+	defer func() {
+		err := acc.Close()
+		pkglog.WithContext(ctx).Check(err, "closing account")
+	}()
+	l, err := acc.SendKeys(ctx)
+	xcheckf(ctx, err, "listing send keys")
+	return l
+}
+
+// SendKeyRemove removes a send key. It stops working at once.
+func (Admin) SendKeyRemove(ctx context.Context, accountName string, id int64) {
+	acc := xopenAccount(ctx, accountName)
+	defer func() {
+		err := acc.Close()
+		pkglog.WithContext(ctx).Check(err, "closing account")
+	}()
+	err := acc.SendKeyRemove(ctx, id)
+	xcheckSendKeyErr(ctx, err, "removing send key")
 }
 
 // xcheckaccount fails with a user error for an account that isn't configured.

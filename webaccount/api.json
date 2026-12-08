@@ -641,6 +641,13 @@
 					]
 				},
 				{
+					"Name": "System",
+					"Docs": "",
+					"Typewords": [
+						"bool"
+					]
+				},
+				{
 					"Name": "Domain",
 					"Docs": "",
 					"Typewords": [
@@ -1955,6 +1962,11 @@
 					"Name": "AuthLoginDisabled",
 					"Value": "logindisabled",
 					"Docs": ""
+				},
+				{
+					"Name": "AuthSystemAccount",
+					"Value": "system",
+					"Docs": "Password used on a system account, whose apps should use a send key."
 				},
 				{
 					"Name": "AuthError",

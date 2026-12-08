@@ -315,6 +315,44 @@ func TestCtl(t *testing.T) {
 		ctlcmdConfigAccountDisabled(xctl, "mjl2", "")
 	})
 
+	// "accountsystem"
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigAccountSystem(xctl, "mjl2", true)
+	})
+	if acc, ok := mox.Conf.Account("mjl2"); !ok || !acc.System {
+		t.Fatalf("account not marked system")
+	}
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigAccountSystem(xctl, "mjl2", false)
+	})
+	if acc, ok := mox.Conf.Account("mjl2"); !ok || acc.System {
+		t.Fatalf("account still marked system")
+	}
+
+	// "sendkeyadd", "sendkeylist", "sendkeyrm"
+	var sendKey string
+	testctl(func(xctl *ctl) {
+		sendKey = ctlcmdConfigSendkeyAdd(xctl, "mjl2", "website")
+	})
+	if !store.IsSendKey(sendKey) {
+		t.Fatalf("send key %q", sendKey)
+	}
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigSendkeyList(xctl, "mjl2")
+	})
+	acc2, err := store.OpenAccount(pkglog, "mjl2", false)
+	tcheck(t, err, "open account")
+	keys, err := acc2.SendKeys(ctxbg)
+	tcheck(t, err, "list send keys")
+	err = acc2.Close()
+	tcheck(t, err, "close account")
+	if len(keys) != 1 || keys[0].Name != "website" {
+		t.Fatalf("send keys %v", keys)
+	}
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigSendkeyRemove(xctl, "mjl2", keys[0].ID)
+	})
+
 	// "accountrm"
 	testctl(func(xctl *ctl) {
 		ctlcmdConfigAccountRemove(xctl, "mjl2")
