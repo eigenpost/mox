@@ -89,6 +89,30 @@ func TestCtl(t *testing.T) {
 		ctlcmdSetaccountpassword(xctl, "mjl", "test4321")
 	})
 
+	// "clearaccountpassword"
+	{
+		// Sign in once so the auth cache holds the password.
+		acc, _, err := store.OpenEmailAuth(pkglog, "mjl@mox.example", "test4321", false)
+		tcheck(t, err, "open account with password")
+		err = acc.Close()
+		tcheck(t, err, "close account")
+
+		testctl(func(xctl *ctl) {
+			ctlcmdClearaccountpassword(xctl, "mjl")
+		})
+		_, _, err = store.OpenEmailAuth(pkglog, "mjl@mox.example", "test4321", false)
+		if err != store.ErrUnknownCredentials {
+			t.Fatalf("sign-in after clearing password: got %v, expected ErrUnknownCredentials", err)
+		}
+		// Clearing again is fine.
+		testctl(func(xctl *ctl) {
+			ctlcmdClearaccountpassword(xctl, "mjl")
+		})
+		testctl(func(xctl *ctl) {
+			ctlcmdSetaccountpassword(xctl, "mjl", "test4321")
+		})
+	}
+
 	testctl(func(xctl *ctl) {
 		ctlcmdQueueHoldrulesList(xctl)
 	})

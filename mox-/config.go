@@ -571,6 +571,15 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 		}
 	}
 
+	if c.LegacyAuth != nil {
+		if _, _, err := net.SplitHostPort(c.LegacyAuth.IMAPAddress); err != nil {
+			addErrorf("LegacyAuth: invalid IMAPAddress %q, must be host:port: %v", c.LegacyAuth.IMAPAddress, err)
+		}
+		if c.LegacyAuth.Timeout < 0 {
+			addErrorf("LegacyAuth: Timeout must not be negative")
+		}
+	}
+
 	if c.User == "" {
 		c.User = "mox"
 	}

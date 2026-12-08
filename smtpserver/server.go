@@ -1208,6 +1208,9 @@ func (c *conn) cmdHello(p *parser, ehlo bool) {
 			// present, and also not indicate the server supports the PLUS variant in that
 			// case, or it would trigger the mechanism downgrade detection.
 			mechs = "SCRAM-SHA-256-PLUS SCRAM-SHA-256 SCRAM-SHA-1-PLUS SCRAM-SHA-1 CRAM-MD5 PLAIN LOGIN"
+			if mox.Conf.Static.AuthPlainOnly {
+				mechs = "PLAIN LOGIN"
+			}
 		}
 		if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
 			mechs = "EXTERNAL " + mechs
@@ -1315,6 +1318,10 @@ func (c *conn) cmdAuth(p *parser) {
 	// ../rfc/4954:699
 	p.xspace()
 	mech := p.xsaslMech()
+	if mox.AuthMechRefused(mech) {
+		la.AuthMech = "(unrecognized)"
+		xsmtpUserErrorf(smtp.C504ParamNotImpl, smtp.SeProto5BadParams4, "mechanism %s not supported", mech)
+	}
 
 	// Read the first parameter, either as initial parameter or by sending a
 	// continuation with the optional encChal (must already be base64-encoded).

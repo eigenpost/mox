@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -1862,6 +1863,49 @@ func TestSmuggle(t *testing.T) {
 	test("\n.\n")
 	test("\r.\r")
 	test("\n.\r\n")
+}
+
+// With AuthPlainOnly, CRAM-MD5 and SCRAM are neither offered nor accepted.
+func TestAuthPlainOnly(t *testing.T) {
+	ts := newTestServer(t, filepath.FromSlash("../testdata/smtp/mox.conf"), dns.MockResolver{})
+	defer ts.close()
+	ts.submission = true
+	mox.Conf.Static.AuthPlainOnly = true
+	defer func() { mox.Conf.Static.AuthPlainOnly = false }()
+
+	test := func(authfn func(user, pass string, cs *tls.ConnectionState) sasl.Client, expErr *smtpclient.Error) {
+		t.Helper()
+		var offered []string
+		ts.auth = func(mechanisms []string, cs *tls.ConnectionState) (sasl.Client, error) {
+			offered = mechanisms
+			return authfn("mjl@mox.example", password0, cs), nil
+		}
+		ts.runx(func(err error, client *smtpclient.Client) {
+			t.Helper()
+			ts.smtpErr(err, expErr)
+		})
+		if !slices.Equal(offered, []string{"PLAIN", "LOGIN"}) {
+			t.Fatalf("offered mechanisms %v, expected PLAIN LOGIN", offered)
+		}
+	}
+
+	// The client does not parse the enhanced status code during authentication.
+	refused := &smtpclient.Error{Permanent: true, Code: smtp.C504ParamNotImpl}
+	test(func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientPlain(user, pass)
+	}, nil)
+	test(func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientLogin(user, pass)
+	}, nil)
+	test(func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientCRAMMD5(user, pass)
+	}, refused)
+	test(func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientSCRAMSHA256(user, pass, true)
+	}, refused)
+	test(func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientSCRAMSHA1PLUS(user, pass, *cs)
+	}, refused)
 }
 
 func TestFutureRelease(t *testing.T) {

@@ -2383,6 +2383,15 @@ func (c *conn) cmdCapability(tag, cmd string, p *parser) {
 // For use in cmdCapability and untagged OK responses on connection start, login and authenticate.
 func (c *conn) capabilities() string {
 	caps := serverCapabilities
+	if mox.Conf.Static.AuthPlainOnly {
+		var l []string
+		for _, c := range strings.Split(caps, " ") {
+			if !strings.HasPrefix(c, "AUTH=") || !mox.AuthMechRefused(strings.TrimPrefix(c, "AUTH=")) {
+				l = append(l, c)
+			}
+		}
+		caps = strings.Join(l, " ")
+	}
 	// ../rfc/9051:1238
 	// We only allow starting without TLS when explicitly configured, in violation of RFC.
 	if !c.tls && c.baseTLSConfig != nil {
@@ -2661,6 +2670,11 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 			c.xsanity(err, "close account")
 		}
 	}()
+
+	if mox.AuthMechRefused(authType) {
+		c.loginAttempt.AuthMech = "(unrecognized)"
+		xuserErrorf("method not supported")
+	}
 
 	switch strings.ToUpper(authType) {
 	case "PLAIN":

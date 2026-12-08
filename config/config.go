@@ -74,6 +74,10 @@ type Static struct {
 	OutgoingTLSReportsForAllSuccess bool  `sconf:"optional" sconf-doc:"Also send TLS reports if there were no SMTP STARTTLS connection failures. By default, reports are only sent when at least one failure occurred. If a report is sent, it does always include the successful connection counts as well."`
 	QuotaMessageSize                int64 `sconf:"optional" sconf-doc:"Default maximum total message size in bytes for each individual account, only applicable if greater than zero. Can be overridden per account. Attempting to add new messages to an account beyond its maximum total size will result in an error. Useful to prevent a single account from filling storage. The quota only applies to the email message files, not to any file system overhead and also not the message index database file (account for approximately 15% overhead)."`
 
+	// For moving from another mail server without resetting passwords.
+	LegacyAuth    *LegacyAuth `sconf:"optional" sconf-doc:"Carry passwords over from the mail server this one replaced. When an account has no password yet, a sign-in with a plain text password (e.g. IMAP LOGIN, SASL PLAIN/LOGIN, web login) is checked against the old server over IMAP. If the old server accepts it, the password is stored for the account, and the old server is not asked again for that account (except for passwords shorter than 8 characters, which mox does not store). Accounts that already have a password are never checked against the old server."`
+	AuthPlainOnly bool        `sconf:"optional" sconf-doc:"Offer only the PLAIN and LOGIN authentication mechanisms (and EXTERNAL for TLS client certificates) for SMTP submission, IMAP and ManageSieve, and refuse CRAM-MD5 and SCRAM-*, as the mail server this one replaced did. Clients that pick the strongest offered mechanism would otherwise choose CRAM-MD5 or SCRAM, which can only work once the password has been carried over with LegacyAuth."`
+
 	// All IPs that were explicitly listened on for external SMTP. Only set when there
 	// are no unspecified external SMTP listeners and there is at most one for IPv4 and
 	// at most one for IPv6. Used for setting the local address when making outgoing
@@ -86,6 +90,13 @@ type Static struct {
 	// To switch to after initialization as root.
 	UID uint32 `sconf:"-" json:"-"`
 	GID uint32 `sconf:"-" json:"-"`
+}
+
+// LegacyAuth is the old mail server that passwords are checked against for
+// accounts without a password, see Static.LegacyAuth.
+type LegacyAuth struct {
+	IMAPAddress string        `sconf-doc:"Address of the old server's IMAP service, as host:port, e.g. 127.0.0.1:1143. Plain IMAP without TLS, so only use an address on the same machine or a trusted network."`
+	Timeout     time.Duration `sconf:"optional" sconf-doc:"Time limit for the whole check against the old server. Default: 10s."`
 }
 
 // InitialMailboxes are mailboxes created for a new account.

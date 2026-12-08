@@ -104,6 +104,7 @@ var commands = []struct {
 	{"quickstart", cmdQuickstart},
 	{"stop", cmdStop},
 	{"setaccountpassword", cmdSetaccountpassword},
+	{"clearaccountpassword", cmdClearaccountpassword},
 	{"setadminpassword", cmdSetadminpassword},
 	{"loglevels", cmdLoglevels},
 	{"queue holdrules list", cmdQueueHoldrulesList},
@@ -1852,6 +1853,32 @@ func ctlcmdSetaccountpassword(ctl *ctl, account, password string) {
 	ctl.xwrite("setaccountpassword")
 	ctl.xwrite(account)
 	ctl.xwrite(password)
+	ctl.xreadok()
+}
+
+func cmdClearaccountpassword(c *cmd) {
+	c.params = "account"
+	c.help = `Remove the password of an account.
+
+The account cannot sign in with a password until a new one is set, e.g. with
+setaccountpassword. If LegacyAuth is configured in mox.conf, the next sign-in
+with a plain text password is checked against the legacy server instead, and on
+success that password is stored for the account. Web sessions of the account
+are ended.
+
+The parameter is an account name, not an email address.
+`
+	args := c.Parse()
+	if len(args) != 1 {
+		c.Usage()
+	}
+	mustLoadConfig()
+	ctlcmdClearaccountpassword(xctl(), args[0])
+}
+
+func ctlcmdClearaccountpassword(ctl *ctl, account string) {
+	ctl.xwrite("clearaccountpassword")
+	ctl.xwrite(account)
 	ctl.xreadok()
 }
 

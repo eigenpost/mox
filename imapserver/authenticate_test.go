@@ -33,6 +33,34 @@ func TestAuthenticateLogin(t *testing.T) {
 	tc.close()
 }
 
+// With AuthPlainOnly, CRAM-MD5 and SCRAM are neither offered nor accepted.
+func TestAuthPlainOnly(t *testing.T) {
+	tc := start(t, false)
+	defer tc.close()
+	mox.Conf.Static.AuthPlainOnly = true
+	defer func() { mox.Conf.Static.AuthPlainOnly = false }()
+
+	tc.transactf("ok", "capability")
+	var caps imapclient.UntaggedCapability
+	tuntagged(t, tc.lastResponse.Untagged[0], &caps)
+	var hasPlain bool
+	for _, c := range caps {
+		s := strings.ToUpper(string(c))
+		if s == "AUTH=CRAM-MD5" || strings.HasPrefix(s, "AUTH=SCRAM-") {
+			t.Fatalf("capabilities %v include %s", caps, s)
+		}
+		hasPlain = hasPlain || s == "AUTH=PLAIN"
+	}
+	if !hasPlain {
+		t.Fatalf("capabilities %v without AUTH=PLAIN", caps)
+	}
+
+	tc.transactf("no", "authenticate CRAM-MD5")
+	tc.transactf("no", "authenticate SCRAM-SHA-256 %s", base64.StdEncoding.EncodeToString([]byte("n,,n=mjl@mox.example,r=abc")))
+	tc.transactf("no", "authenticate SCRAM-SHA-1-PLUS %s", base64.StdEncoding.EncodeToString([]byte("n,,n=mjl@mox.example,r=abc")))
+	tc.transactf("ok", "authenticate plain %s", base64.StdEncoding.EncodeToString([]byte("\u0000mjl@mox.example\u0000"+password0)))
+}
+
 func TestAuthenticatePlain(t *testing.T) {
 	tc := start(t, false)
 

@@ -2598,6 +2598,43 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 	return err
 }
 
+// ClearPassword removes the account's password, so the account can't sign in
+// with a password until one is set again, or until a sign-in is verified by the
+// configured legacy server, which then stores that password. Web sessions are
+// ended, as with a password change.
+func (a *Account) ClearPassword(log mlog.Log) error {
+	var hash string
+	err := a.DB.Write(context.TODO(), func(tx *bstore.Tx) error {
+		pw, err := bstore.QueryTx[Password](tx).Get()
+		if err == bstore.ErrAbsent {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("looking up password: %v", err)
+		}
+		hash = pw.Hash
+		if _, err := bstore.QueryTx[Password](tx).Delete(); err != nil {
+			return fmt.Errorf("deleting password: %v", err)
+		}
+		return sessionRemoveAll(context.TODO(), log, tx, a.Name)
+	})
+	if err != nil {
+		return err
+	}
+	if hash != "" {
+		// Cached successful sign-ins are keyed by the password hash, drop the ones for
+		// the removed password.
+		authCache.Lock()
+		for k := range authCache.success {
+			if k.hash == hash {
+				delete(authCache.success, k)
+			}
+		}
+		authCache.Unlock()
+	}
+	log.Info("password cleared for account", slog.String("account", a.Name))
+	return nil
+}
+
 // SessionsClear invalidates all (web) login sessions for the account.
 func (a *Account) SessionsClear(ctx context.Context, log mlog.Log) error {
 	return a.DB.Write(ctx, func(tx *bstore.Tx) error {
@@ -3281,24 +3318,32 @@ func OpenEmailAuth(log mlog.Log, email string, password string, checkLoginDisabl
 		}
 	}()
 
+	// The old server compares the password as typed, mox compares the normalized form.
+	rawPassword := password
 	password, err = precis.OpaqueString.String(password)
 	if err != nil {
 		return nil, "", ErrUnknownCredentials
 	}
 
 	pw, err := bstore.QueryDB[Password](context.TODO(), acc.DB).Get()
+	var verified bool // Set when the legacy server verified the password.
+	if err == bstore.ErrAbsent {
+		pw, verified, err = legacyAuthCarryOver(log, acc, email, rawPassword)
+	}
 	if err != nil {
 		if err == bstore.ErrAbsent {
 			return nil, "", ErrUnknownCredentials
 		}
 		return nil, "", fmt.Errorf("looking up password: %v", err)
 	}
-	authCache.Lock()
-	ok := len(password) >= 8 && authCache.success[authKey{email, pw.Hash}] == password
-	authCache.Unlock()
-	if !ok {
-		if err := bcrypt.CompareHashAndPassword([]byte(pw.Hash), []byte(password)); err != nil {
-			return nil, "", ErrUnknownCredentials
+	if !verified {
+		authCache.Lock()
+		ok := len(password) >= 8 && authCache.success[authKey{email, pw.Hash}] == password
+		authCache.Unlock()
+		if !ok {
+			if err := bcrypt.CompareHashAndPassword([]byte(pw.Hash), []byte(password)); err != nil {
+				return nil, "", ErrUnknownCredentials
+			}
 		}
 	}
 	if checkLoginDisabled {
@@ -3309,10 +3354,65 @@ func OpenEmailAuth(log mlog.Log, email string, password string, checkLoginDisabl
 			return nil, "", fmt.Errorf("%w: %s", ErrLoginDisabled, conf.LoginDisabled)
 		}
 	}
-	authCache.Lock()
-	authCache.success[authKey{email, pw.Hash}] = password
-	authCache.Unlock()
+	if pw.Hash != "" {
+		authCache.Lock()
+		authCache.success[authKey{email, pw.Hash}] = password
+		authCache.Unlock()
+	}
 	return acc, accName, nil
+}
+
+// legacyAuthMutex makes password carry-over one at a time, so concurrent first
+// sign-ins don't store the password twice, and a password set in mox in the
+// meantime is never replaced by the old one.
+var legacyAuthMutex sync.Mutex
+
+// legacyAuthCarryOver is called for an account without password. If a legacy
+// server is configured and accepts the password, the password is stored for the
+// account. Returns the stored password and whether the legacy server verified
+// the password, or bstore.ErrAbsent if the credentials are not accepted.
+//
+// If the account got a password while waiting, that password is returned
+// unverified, for normal checking.
+func legacyAuthCarryOver(log mlog.Log, acc *Account, email, password string) (Password, bool, error) {
+	la := mox.Conf.Static.LegacyAuth
+	if la == nil || password == "" {
+		return Password{}, false, bstore.ErrAbsent
+	}
+
+	legacyAuthMutex.Lock()
+	defer legacyAuthMutex.Unlock()
+
+	pw, err := bstore.QueryDB[Password](context.TODO(), acc.DB).Get()
+	if err == nil || err != bstore.ErrAbsent {
+		return pw, false, err
+	}
+
+	timeout := la.Timeout
+	if timeout == 0 {
+		timeout = 10 * time.Second
+	}
+	if err := legacyIMAPLogin(la.IMAPAddress, timeout, email, password); err == errLegacyRejected {
+		return Password{}, false, bstore.ErrAbsent
+	} else if err != nil {
+		log.Errorx("checking password with legacy imap server", err,
+			slog.String("account", acc.Name),
+			slog.String("username", email),
+			slog.String("address", la.IMAPAddress))
+		return Password{}, false, bstore.ErrAbsent
+	}
+
+	if err := acc.SetPassword(log, password); err != nil {
+		// Mox refuses some passwords the old server allowed, e.g. short ones. The user
+		// still signs in, and the old server is asked again next time.
+		log.Errorx("storing password verified by legacy imap server, keeping legacy check for this account", err,
+			slog.String("account", acc.Name))
+		return Password{}, true, nil
+	}
+	log.Info("password carried over from legacy imap server", slog.String("account", acc.Name), slog.String("username", email))
+
+	pw, err = bstore.QueryDB[Password](context.TODO(), acc.DB).Get()
+	return pw, true, err
 }
 
 // OpenEmail opens an account given an email address.

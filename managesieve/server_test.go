@@ -334,6 +334,35 @@ func TestStarttls(t *testing.T) {
 	tc.cmd(`LOGOUT`, `OK "bye"`)
 }
 
+// With AuthPlainOnly, SCRAM is neither offered nor accepted.
+func TestAuthPlainOnly(t *testing.T) {
+	tc := start(t, nil, true)
+	defer tc.close()
+	tc.expect(
+		`"IMPLEMENTATION" "mox"`,
+		`"SASL" "SCRAM-SHA-256 SCRAM-SHA-1 PLAIN"`,
+		sieveCaps,
+		`"MAXREDIRECTS" "5"`,
+		`"VERSION" "1.0"`,
+		`OK "mox managesieve ready"`,
+	)
+
+	mox.Conf.Static.AuthPlainOnly = true
+	defer func() { mox.Conf.Static.AuthPlainOnly = false }()
+
+	tc.cmd(`CAPABILITY`,
+		`"IMPLEMENTATION" "mox"`,
+		`"SASL" "PLAIN"`,
+		sieveCaps,
+		`"MAXREDIRECTS" "5"`,
+		`"VERSION" "1.0"`,
+		`OK`,
+	)
+	tc.cmd(`AUTHENTICATE "SCRAM-SHA-256" "`+base64.StdEncoding.EncodeToString([]byte("n,,n=mjl@mox.example,r=abc"))+`"`, `NO "mechanism not supported"`)
+	tc.cmd(`AUTHENTICATE "SCRAM-SHA-1" "`+base64.StdEncoding.EncodeToString([]byte("n,,n=mjl@mox.example,r=abc"))+`"`, `NO "mechanism not supported"`)
+	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("mjl@mox.example", password)+`"`, `OK "authenticated"`)
+}
+
 func TestScram(t *testing.T) {
 	test := func(mech string, tlsConn bool) {
 		t.Helper()

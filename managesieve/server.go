@@ -616,6 +616,10 @@ func (c *conn) saslMechanisms() []string {
 		// empty SASL capability.
 		return nil
 	}
+	if mox.Conf.Static.AuthPlainOnly {
+		// Authenticate refuses mechanisms not listed here.
+		return []string{"PLAIN"}
+	}
 	l := []string{"SCRAM-SHA-256", "SCRAM-SHA-1", "PLAIN"}
 	if c.tls {
 		l = append([]string{"SCRAM-SHA-256-PLUS", "SCRAM-SHA-1-PLUS"}, l...)

@@ -807,6 +807,31 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	# (optional)
 	QuotaMessageSize: 0
 
+	# Carry passwords over from the mail server this one replaced. When an account has
+	# no password yet, a sign-in with a plain text password (e.g. IMAP LOGIN, SASL
+	# PLAIN/LOGIN, web login) is checked against the old server over IMAP. If the old
+	# server accepts it, the password is stored for the account, and the old server is
+	# not asked again for that account (except for passwords shorter than 8
+	# characters, which mox does not store). Accounts that already have a password are
+	# never checked against the old server. (optional)
+	LegacyAuth:
+
+		# Address of the old server's IMAP service, as host:port, e.g. 127.0.0.1:1143.
+		# Plain IMAP without TLS, so only use an address on the same machine or a trusted
+		# network.
+		IMAPAddress:
+
+		# Time limit for the whole check against the old server. Default: 10s. (optional)
+		Timeout: 0s
+
+	# Offer only the PLAIN and LOGIN authentication mechanisms (and EXTERNAL for TLS
+	# client certificates) for SMTP submission, IMAP and ManageSieve, and refuse
+	# CRAM-MD5 and SCRAM-*, as the mail server this one replaced did. Clients that
+	# pick the strongest offered mechanism would otherwise choose CRAM-MD5 or SCRAM,
+	# which can only work once the password has been carried over with LegacyAuth.
+	# (optional)
+	AuthPlainOnly: false
+
 # domains.conf
 
 	# NOTE: This config file is in 'sconf' format. Indent with tabs. Comments must be

@@ -388,6 +388,31 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		acc = nil
 		xctl.xwriteok()
 
+	case "clearaccountpassword":
+		/* protocol:
+		> "clearaccountpassword"
+		> account
+		< "ok" or error
+		*/
+
+		account := xctl.xread()
+
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			if acc != nil {
+				err := acc.Close()
+				log.Check(err, "closing account after clearing password")
+			}
+		}()
+
+		err = acc.ClearPassword(log)
+		xctl.xcheck(err, "clearing password")
+		err = acc.Close()
+		xctl.xcheck(err, "closing account")
+		acc = nil
+		xctl.xwriteok()
+
 	case "queueholdruleslist":
 		/* protocol:
 		> "queueholdruleslist"

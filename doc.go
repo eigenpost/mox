@@ -23,6 +23,7 @@ any parameters. Followed by the help and usage information for each command.
 	mox quickstart [-skipdial] [-existing-webserver] [-hostname host] user@domain [user | uid]
 	mox stop
 	mox setaccountpassword account
+	mox clearaccountpassword account
 	mox setadminpassword
 	mox loglevels [level [pkg]]
 	mox queue holdrules list
@@ -216,6 +217,20 @@ and as present in the data/accounts/ directory, not a configured email address
 for an account.
 
 	usage: mox setaccountpassword account
+
+# mox clearaccountpassword
+
+Remove the password of an account.
+
+The account cannot sign in with a password until a new one is set, e.g. with
+setaccountpassword. If LegacyAuth is configured in mox.conf, the next sign-in
+with a plain text password is checked against the legacy server instead, and on
+success that password is stored for the account. Web sessions of the account
+are ended.
+
+The parameter is an account name, not an email address.
+
+	usage: mox clearaccountpassword account
 
 # mox setadminpassword
 
