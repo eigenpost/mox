@@ -1441,6 +1441,7 @@ func (c *conn) cmdAuth(p *parser) {
 	var username string
 	var viaSendKey bool  // Then a System account may sign in.
 	var sessionID string // For a sign-in with an identity access token.
+	var viaPassword bool // The main password, refused when a second factor is required.
 	defer func() {
 		if account != nil {
 			err := account.Close()
@@ -1485,6 +1486,7 @@ func (c *conn) cmdAuth(p *parser) {
 			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
 		}
 		xcheckf(err, "verifying credentials")
+		viaPassword = !viaSendKey && !store.IsAppPassword(password)
 
 	case "LOGIN":
 		// LOGIN is obsoleted in favor of PLAIN, only implemented to support legacy
@@ -1528,6 +1530,7 @@ func (c *conn) cmdAuth(p *parser) {
 			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
 		}
 		xcheckf(err, "verifying credentials")
+		viaPassword = !viaSendKey && !store.IsAppPassword(password)
 
 	case "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-1":
 		// todo: improve handling of errors during scram. e.g. invalid parameters. should we abort the imap command, or continue until the end and respond with a scram-level error?
@@ -1632,6 +1635,7 @@ func (c *conn) cmdAuth(p *parser) {
 		// Client must still respond, but there is nothing to say. See ../rfc/9051:6221
 		// The message should be empty. todo: should we require it is empty?
 		xreadContinuation()
+		viaPassword = true
 
 	case "EXTERNAL":
 		la.AuthMech = "external"
@@ -1721,6 +1725,14 @@ func (c *conn) cmdAuth(p *parser) {
 		la.Result = store.LoginRefusedResult(err)
 		c.log.Info("account login disabled", slog.String("username", username))
 		xsmtpUserErrorf(smtp.C525AccountDisabled, smtp.SePol7AccountDisabled13, "%w", err)
+	}
+	if viaPassword {
+		// Mail apps then ask for another password: an app password works.
+		if err := store.PasswordLoginRefused(account.Name); err != nil {
+			la.Result = store.AuthFactorRequired
+			c.log.Info("main password refused, second factor required", slog.String("username", username))
+			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "%s", err)
+		}
 	}
 
 	// We may already have TLS credentials. We allow an additional SASL authentication,

@@ -848,6 +848,7 @@ func (c *conn) cmdAuthenticate() {
 	var acc *store.Account
 	var username string
 	var sessionID string // For a sign-in with an identity access token.
+	var viaPassword bool // The main password, refused when a second factor is required.
 	defer func() {
 		if acc != nil {
 			err := acc.Close()
@@ -889,6 +890,7 @@ func (c *conn) cmdAuthenticate() {
 			}
 		} else {
 			acc, c.loginAttempt.AccountName, err = store.OpenEmailAuth(c.log, username, password, false)
+			viaPassword = true
 		}
 		if err != nil {
 			if errors.Is(err, store.ErrUnknownCredentials) {
@@ -959,6 +961,7 @@ func (c *conn) cmdAuthenticate() {
 		c.xflush()
 		c2 := c.xreadSASLResponse()
 		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
+		viaPassword = true
 		if err != nil {
 			if errors.Is(err, scram.ErrInvalidProof) {
 				c.loginAttempt.Result = store.AuthBadCredentials
@@ -1036,6 +1039,13 @@ func (c *conn) cmdAuthenticate() {
 		c.loginAttempt.Result = store.LoginRefusedResult(err)
 		c.log.Info("account login disabled", slog.String("username", username))
 		xno("", "%s", err)
+	}
+	if viaPassword {
+		if err := store.PasswordLoginRefused(acc.Name); err != nil {
+			c.loginAttempt.Result = store.AuthFactorRequired
+			c.log.Info("main password refused, second factor required", slog.String("username", username))
+			xno("", "%s", err)
+		}
 	}
 
 	c.authFailed = 0

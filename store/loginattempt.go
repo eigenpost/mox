@@ -95,7 +95,8 @@ const (
 	AuthBadChannelBinding AuthResult = "badchanbind"
 	AuthBadProtocol       AuthResult = "badprotocol"
 	AuthLoginDisabled     AuthResult = "logindisabled"
-	AuthSystemAccount     AuthResult = "system" // Password used on a system account, whose apps should use a send key.
+	AuthSystemAccount     AuthResult = "system"         // Password used on a system account, whose apps should use a send key.
+	AuthFactorRequired    AuthResult = "factorrequired" // Main password used on a mail protocol while the account's domain requires a second factor.
 	AuthError             AuthResult = "error"
 	AuthAborted           AuthResult = "aborted"
 )

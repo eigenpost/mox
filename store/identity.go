@@ -62,6 +62,19 @@ type IdentitySession struct {
 	LastRemoteIP string
 	UserAgent    string
 	Ended        time.Time // Zero while the session lives.
+
+	// How the person signed in, as in the access tokens' "amr": "pwd", "otp" (an
+	// authenticator app code), "hwk" (a passkey), "rec" (a recovery code). Empty for
+	// sessions from before second factors, which were by password.
+	AMR []string
+}
+
+// Methods returns the session's sign-in methods, "pwd" for sessions without.
+func (s IdentitySession) Methods() []string {
+	if len(s.AMR) == 0 {
+		return []string{"pwd"}
+	}
+	return s.AMR
 }
 
 // Sessions that have ended, for connections signed in with a token to check
@@ -127,6 +140,12 @@ func newIdentityRefreshToken() (token, hash string, err error) {
 // IdentitySessionAdd starts a session after a successful password check, and
 // returns it with its first refresh token. The token is not stored.
 func IdentitySessionAdd(ctx context.Context, clientID, accountName, loginAddress, remoteIP, userAgent string) (IdentitySession, string, error) {
+	return IdentitySessionAddAMR(ctx, clientID, accountName, loginAddress, remoteIP, userAgent, []string{"pwd"})
+}
+
+// IdentitySessionAddAMR is IdentitySessionAdd for a sign-in with the methods in
+// amr, e.g. a password and a second factor.
+func IdentitySessionAddAMR(ctx context.Context, clientID, accountName, loginAddress, remoteIP, userAgent string, amr []string) (IdentitySession, string, error) {
 	sid, err := identityRandom(16)
 	if err != nil {
 		return IdentitySession{}, "", err
@@ -146,6 +165,7 @@ func IdentitySessionAdd(ctx context.Context, clientID, accountName, loginAddress
 		LastUsed:     now,
 		LastRemoteIP: remoteIP,
 		UserAgent:    userAgent,
+		AMR:          amr,
 	}
 	if err := AuthDB.Insert(ctx, &s); err != nil {
 		return IdentitySession{}, "", fmt.Errorf("adding identity session: %v", err)
@@ -243,6 +263,30 @@ func IdentitySessionGet(ctx context.Context, sid string) (IdentitySession, error
 		return IdentitySession{}, ErrIdentitySessionUnknown
 	}
 	return s, nil
+}
+
+// IdentitySessionAMRAdd adds a sign-in method to a live session, when the person
+// set up their first second factor in it.
+func IdentitySessionAMRAdd(ctx context.Context, sid, method string) error {
+	return AuthDB.Write(ctx, func(tx *bstore.Tx) error {
+		s, err := bstore.QueryTx[IdentitySession](tx).FilterNonzero(IdentitySession{SessionID: sid}).Get()
+		if err == bstore.ErrAbsent {
+			return ErrIdentitySessionUnknown
+		} else if err != nil {
+			return fmt.Errorf("looking up identity session: %v", err)
+		}
+		if !s.Ended.IsZero() {
+			return ErrIdentitySessionUnknown
+		}
+		amr := s.Methods()
+		for _, m := range amr {
+			if m == method {
+				return nil
+			}
+		}
+		s.AMR = append(append([]string{}, amr...), method)
+		return tx.Update(&s)
+	})
 }
 
 // identitySessionsEnd ends all live sessions matching filter, and returns how

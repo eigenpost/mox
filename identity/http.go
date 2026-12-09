@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -12,10 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/mjl-/mox/metrics"
 	"github.com/mjl-/mox/mlog"
@@ -65,6 +62,13 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.revoke(log, w, r)
+	case "factors/list", "factors/totp/begin", "factors/totp/finish", "factors/passkey/begin", "factors/passkey/finish", "factors/remove", "factors/recovery", "factors/import":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "405 - method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		h.factors(log, w, r, strings.TrimPrefix(r.URL.Path, Path+"factors/"))
 	case "app-passwords/list", "app-passwords/create", "app-passwords/remove":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -186,6 +190,7 @@ type tokenResponse struct {
 	SessionID    string `json:"session_id"`
 	Account      string `json:"account"`
 	Email        string `json:"email"`
+	Setup        bool   `json:"setup,omitempty"` // Only for setting up a second factor.
 }
 
 // parseForm reads the url-encoded body, of limited size. Fields in the URL are
@@ -214,6 +219,12 @@ func (h handler) token(log mlog.Log, w http.ResponseWriter, r *http.Request) {
 		h.passwordGrant(log, w, r, clientID, peer)
 	case "refresh_token":
 		h.refreshGrant(log, w, r, clientID, peer)
+	case "factor":
+		h.factorGrant(log, w, r, clientID, peer)
+	case "passkey_options":
+		h.passkeyOptionsGrant(log, w, r, clientID)
+	case "passkey":
+		h.passkeyGrant(log, w, r, clientID, peer)
 	case "":
 		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
 	default:
@@ -232,131 +243,6 @@ func grantReason(err error) string {
 		return "reused"
 	}
 	return "credentials"
-}
-
-func (h handler) passwordGrant(log mlog.Log, w http.ResponseWriter, r *http.Request, clientID string, peer net.IP) {
-	username := norm.NFC.String(r.PostForm.Get("username"))
-	password := r.PostForm.Get("password")
-	userAgent := r.PostForm.Get("user_agent")
-	remoteIP, proxied, ok := visitor(r, peer)
-	if username == "" || password == "" || utf8.RuneCountInString(userAgent) > 200 || !ok {
-		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
-		return
-	}
-
-	now := time.Now()
-	canAdd, add := mox.LimiterFailedAuth.CanAdd, mox.LimiterFailedAuth.Add
-	if proxied {
-		canAdd, add = mox.LimiterFailedAuth.CanAddProxied, mox.LimiterFailedAuth.AddProxied
-	}
-	if !canAdd(remoteIP, now, 1) {
-		metrics.AuthenticationRatelimitedInc("identity")
-		log.Debug("refusing identity sign-in due to many auth failures", slog.Any("remoteip", remoteIP))
-		writeTooMany(log, w)
-		return
-	}
-
-	var localIP string
-	if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-		localIP, _, _ = net.SplitHostPort(a.String())
-	}
-	la := store.LoginAttempt{
-		LoginAddress: username,
-		RemoteIP:     remoteIP.String(),
-		LocalIP:      localIP,
-		TLS:          store.LoginAttemptTLS(r.TLS),
-		Protocol:     "identity",
-		UserAgent:    userAgent,
-		AuthMech:     "password",
-		Result:       store.AuthError, // Replaced below.
-	}
-	defer func() {
-		store.LoginAttemptAdd(context.Background(), log, la)
-		if la.Result == store.AuthSuccess {
-			mox.LimiterFailedAuth.Reset(remoteIP, now)
-		} else {
-			add(remoteIP, now, 1)
-		}
-	}()
-
-	acc, accName, err := store.OpenEmailAuth(log, username, password, true)
-	la.AccountName = accName
-	if err != nil {
-		if errors.Is(err, store.ErrUnknownCredentials) {
-			la.Result = store.AuthBadCredentials
-			log.Info("identity sign-in failed", slog.String("username", username), slog.Any("remote", remoteIP))
-			writeError(log, w, http.StatusBadRequest, "invalid_grant", "credentials")
-			return
-		} else if errors.Is(err, store.ErrLoginDisabled) {
-			la.Result = store.LoginRefusedResult(err)
-			log.Info("identity sign-in refused", slog.String("username", username), slog.Any("err", err))
-			writeError(log, w, http.StatusBadRequest, "invalid_grant", grantReason(err))
-			return
-		}
-		log.Errorx("checking credentials for identity sign-in", err)
-		writeError(log, w, http.StatusInternalServerError, "server_error", "")
-		return
-	}
-	accName = acc.Name
-	err = acc.Close()
-	log.Check(err, "closing account")
-
-	s, access, refresh, err := NewSession(r.Context(), clientID, accName, username, remoteIP.String(), userAgent)
-	if err != nil {
-		log.Errorx("starting identity session", err)
-		writeError(log, w, http.StatusInternalServerError, "server_error", "")
-		return
-	}
-	la.AccountName = accName
-	la.Result = store.AuthSuccess
-	log.Info("identity sign-in", slog.String("account", accName), slog.String("client", clientID), slog.String("sid", s.SessionID))
-	writeJSON(log, w, http.StatusOK, tokenResponse{access, "Bearer", int(AccessTokenLifetime / time.Second), refresh, s.SessionID, accName, username})
-}
-
-// NewSession starts a session of a client for an account, after its password was
-// checked, and returns it with its first access and refresh tokens.
-func NewSession(ctx context.Context, clientID, accountName, email, remoteIP, userAgent string) (s store.IdentitySession, access, refresh string, rerr error) {
-	s, refresh, err := store.IdentitySessionAdd(ctx, clientID, accountName, email, remoteIP, userAgent)
-	if err != nil {
-		return s, "", "", err
-	}
-	access, err = newAccessToken(accountName, email, s.SessionID, clientID)
-	if err != nil {
-		return s, "", "", err
-	}
-	return s, access, refresh, nil
-}
-
-func (h handler) refreshGrant(log mlog.Log, w http.ResponseWriter, r *http.Request, clientID string, peer net.IP) {
-	token := r.PostForm.Get("refresh_token")
-	remoteIP, _, ok := visitor(r, peer)
-	if token == "" || !ok {
-		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
-		return
-	}
-	s, refresh, err := store.IdentitySessionRefresh(r.Context(), log, clientID, token, remoteIP.String(), func(s store.IdentitySession) error {
-		conf, ok := mox.Conf.Account(s.AccountName)
-		if !ok {
-			return store.ErrIdentitySessionUnknown
-		}
-		return store.LoginRefused(conf)
-	})
-	if err != nil {
-		if errors.Is(err, store.ErrIdentitySessionUnknown) || errors.Is(err, store.ErrIdentityRefreshReused) || errors.Is(err, store.ErrLoginDisabled) {
-			writeError(log, w, http.StatusBadRequest, "invalid_grant", grantReason(err))
-			return
-		}
-		log.Errorx("refreshing identity session", err)
-		writeError(log, w, http.StatusInternalServerError, "server_error", "")
-		return
-	}
-	access, err := newAccessToken(s.AccountName, s.LoginAddress, s.SessionID, clientID)
-	if err != nil {
-		log.Errorx("making access token", err)
-		writeError(log, w, http.StatusInternalServerError, "server_error", "")
-		return
-	}
-	writeJSON(log, w, http.StatusOK, tokenResponse{access, "Bearer", int(AccessTokenLifetime / time.Second), refresh, s.SessionID, s.AccountName, s.LoginAddress})
 }
 
 func (h handler) revoke(log mlog.Log, w http.ResponseWriter, r *http.Request) {

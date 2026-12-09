@@ -2603,10 +2603,13 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 		return fmt.Errorf("generating password hash: %w", err)
 	}
 
+	var changed bool // Not the first password.
 	err = a.DB.Write(context.TODO(), func(tx *bstore.Tx) error {
-		if _, err := bstore.QueryTx[Password](tx).Delete(); err != nil {
+		n, err := bstore.QueryTx[Password](tx).Delete()
+		if err != nil {
 			return fmt.Errorf("deleting existing password: %v", err)
 		}
+		changed = n > 0
 		var pw Password
 		pw.Hash = string(hash)
 
@@ -2641,6 +2644,12 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 	// Whoever knew the old password could have made app passwords with it.
 	if _, err := AppPasswordsRemoveAccount(context.TODO(), log, a.Name); err != nil {
 		return fmt.Errorf("removing app passwords after password change: %v", err)
+	}
+	if changed {
+		Alert(log, a.Name, AlertMessage{
+			Subject: "Your password was changed",
+			What:    "The password of your account was changed. You were signed out everywhere and your app passwords were removed.",
+		})
 	}
 	return nil
 }

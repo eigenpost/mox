@@ -27,6 +27,12 @@ func (accountSessionAuth) login(ctx context.Context, log mlog.Log, username, pas
 		err := acc.Close()
 		log.Check(err, "closing account")
 	}()
+	// While the account's domain requires a second factor, the main password alone
+	// would get around it, so it is refused here as on the mail protocols. The
+	// sign-in is reported like a disabled login, with the reason as message.
+	if err := store.PasswordLoginRefused(acc.Name); err != nil {
+		return false, true, accName, err
+	}
 	return true, false, accName, nil
 }
 

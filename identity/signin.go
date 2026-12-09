@@ -33,13 +33,18 @@ type Token struct {
 // exist.
 //
 // The caller must check store.LoginRefused like after a password. For a bad
-// token, or an address of another account, ErrInvalidToken is returned.
+// token, a token for setting up a second factor, or an address of another
+// account, ErrInvalidToken is returned.
 func OpenAccount(ctx context.Context, log mlog.Log, address, token string) (racc *store.Account, rt Token, rerr error) {
 	t, err := checkToken(ctx, token)
 	if err != nil {
 		return nil, t, err
 	}
 	c := t.Claims
+	if c.Setup {
+		// Only for setting up a second factor.
+		return nil, t, fmt.Errorf("%w: setup token", ErrInvalidToken)
+	}
 
 	if address == "" {
 		address = c.Email

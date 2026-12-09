@@ -25,7 +25,7 @@ type AccountRemove struct {
 
 // AuthDB and AuthDBTypes are exported for ../backup.go.
 var AuthDB *bstore.DB
-var AuthDBTypes = []any{TLSPublicKey{}, LoginAttempt{}, LoginAttemptState{}, AccountRemove{}, IdentitySession{}, AppPassword{}}
+var AuthDBTypes = []any{TLSPublicKey{}, LoginAttempt{}, LoginAttemptState{}, AccountRemove{}, IdentitySession{}, AppPassword{}, Factor{}, RecoveryCode{}, IdentityDevice{}}
 
 var loginAttemptCleanerStop chan chan struct{}
 
@@ -83,6 +83,9 @@ func Init(ctx context.Context) error {
 
 			err = identitySessionCleanup(ctx, pkglog)
 			pkglog.Check(err, "cleaning up identity sessions")
+
+			err = identityDeviceCleanup(ctx)
+			pkglog.Check(err, "cleaning up identity devices")
 
 			select {
 			case c := <-loginAttemptCleanerStop:

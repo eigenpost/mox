@@ -874,6 +874,59 @@
 			"Returns": []
 		},
 		{
+			"Name": "Factors",
+			"Docs": "Factors lists an account's second factors (authenticator apps and passkeys):\nnames, types and dates, no secrets.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"FactorInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "FactorsReset",
+			"Docs": "FactorsReset removes every second factor and recovery code of an account, for\na person who lost them, after checking who asks. It also ends all the\naccount's sessions and removes its app passwords, and tells the person in their\nInbox.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "DomainSecondFactorSave",
+			"Docs": "DomainSecondFactorSave sets whether accounts of a domain must use a second\nfactor: \"required\" or \"optional\".",
+			"Params": [
+				{
+					"Name": "domainName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "secondFactor",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "AccountSuppressionList",
 			"Docs": "AccountSuppressionList lists the addresses an account's outgoing mail isn't\ndelivered to, as the account's own SuppressionList does.",
 			"Params": [
@@ -3771,6 +3824,13 @@
 					]
 				},
 				{
+					"Name": "SecondFactor",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
 					"Name": "Domain",
 					"Docs": "",
 					"Typewords": [
@@ -5624,6 +5684,48 @@
 					"Docs": "",
 					"Typewords": [
 						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "FactorInfo",
+			"Docs": "FactorInfo is a factor without its secrets, for listing.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Type",
+					"Docs": "",
+					"Typewords": [
+						"FactorType"
+					]
+				},
+				{
+					"Name": "Name",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Created",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastUsed",
+					"Docs": "Nil until first used.",
+					"Typewords": [
+						"nullable",
+						"timestamp"
 					]
 				}
 			]
@@ -8079,6 +8181,22 @@
 			]
 		},
 		{
+			"Name": "FactorType",
+			"Docs": "FactorType is the kind of a second factor.",
+			"Values": [
+				{
+					"Name": "FactorTOTP",
+					"Value": "totp",
+					"Docs": "Authenticator app, RFC 6238."
+				},
+				{
+					"Name": "FactorPasskey",
+					"Value": "passkey",
+					"Docs": "WebAuthn credential."
+				}
+			]
+		},
+		{
 			"Name": "IP",
 			"Docs": "An IP is a single IP address, a slice of bytes.\nFunctions in this package accept either 4-byte (IPv4)\nor 16-byte (IPv6) slices as input.\n\nNote that in this documentation, referring to an\nIP address as an IPv4 address or an IPv6 address\nis a semantic property of the address, not just the\nlength of the byte slice: a 16-byte slice can still\nbe an IPv4 address.",
 			"Values": []
@@ -8126,6 +8244,11 @@
 					"Name": "AuthSystemAccount",
 					"Value": "system",
 					"Docs": "Password used on a system account, whose apps should use a send key."
+				},
+				{
+					"Name": "AuthFactorRequired",
+					"Value": "factorrequired",
+					"Docs": "Main password used on a mail protocol while the account's domain requires a second factor."
 				},
 				{
 					"Name": "AuthError",

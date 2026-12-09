@@ -38,6 +38,10 @@ type Claims struct {
 	AMR       []string `json:"amr"`
 	IssuedAt  int64    `json:"iat"`
 	Expires   int64    `json:"exp"`
+
+	// The account must set up a second factor before anything else: the token only
+	// works at the factor endpoints, never on the mail protocols.
+	Setup bool `json:"setup,omitempty"`
 }
 
 type jwtHeader struct {
@@ -71,8 +75,16 @@ func signToken(c Claims) (string, error) {
 	return signed + "." + b64.EncodeToString(sig), nil
 }
 
-// newAccessToken returns an access token for a session, valid from now.
+// newAccessToken returns an access token for a session signed in with a
+// password, valid from now.
 func newAccessToken(accountName, email, sid, clientID string) (string, error) {
+	return newAccessTokenAMR(accountName, email, sid, clientID, []string{"pwd"}, false)
+}
+
+// newAccessTokenAMR returns an access token for a session signed in with the
+// methods in amr, valid from now. With setup, it only works to set up a second
+// factor.
+func newAccessTokenAMR(accountName, email, sid, clientID string, amr []string, setup bool) (string, error) {
 	now := TimeNow()
 	return signToken(Claims{
 		Issuer:    issuer(),
@@ -81,9 +93,10 @@ func newAccessToken(accountName, email, sid, clientID string) (string, error) {
 		SessionID: sid,
 		ClientID:  clientID,
 		Audience:  Audience,
-		AMR:       []string{"pwd"},
+		AMR:       amr,
 		IssuedAt:  now.Unix(),
 		Expires:   now.Add(AccessTokenLifetime).Unix(),
+		Setup:     setup,
 	})
 }
 

@@ -276,6 +276,10 @@ func TestCtl(t *testing.T) {
 	testctl(func(xctl *ctl) {
 		ctlcmdConfigDomainAdd(xctl, false, dns.Domain{ASCII: "mox2.example"}, "mjl", "")
 	})
+	// New domains require a second factor.
+	if d, ok := mox.Conf.Domain(dns.Domain{ASCII: "mox2.example"}); !ok || d.SecondFactor != "required" {
+		t.Fatalf("new domain: second factor %q", d.SecondFactor)
+	}
 
 	// "accountadd"
 	testctl(func(xctl *ctl) {

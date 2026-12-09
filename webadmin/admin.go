@@ -2158,6 +2158,39 @@ func (Admin) AppPasswordRemove(ctx context.Context, accountName string, id int64
 	xcheckf(ctx, err, "removing app password")
 }
 
+// Factors lists an account's second factors (authenticator apps and passkeys):
+// names, types and dates, no secrets.
+func (Admin) Factors(ctx context.Context, accountName string) []store.FactorInfo {
+	xcheckaccount(ctx, accountName)
+	l, err := store.FactorInfos(ctx, accountName)
+	xcheckf(ctx, err, "listing factors")
+	return l
+}
+
+// FactorsReset removes every second factor and recovery code of an account, for
+// a person who lost them, after checking who asks. It also ends all the
+// account's sessions and removes its app passwords, and tells the person in their
+// Inbox.
+func (Admin) FactorsReset(ctx context.Context, accountName string) {
+	log := pkglog.WithContext(ctx)
+	xcheckaccount(ctx, accountName)
+	err := store.FactorsReset(ctx, log, accountName)
+	xcheckf(ctx, err, "resetting second factors")
+}
+
+// DomainSecondFactorSave sets whether accounts of a domain must use a second
+// factor: "required" or "optional".
+func (Admin) DomainSecondFactorSave(ctx context.Context, domainName, secondFactor string) {
+	if secondFactor != "required" && secondFactor != "optional" {
+		xusererrorf(ctx, "second factor must be required or optional")
+	}
+	err := admin.DomainSave(ctx, domainName, func(domain *config.Domain) error {
+		domain.SecondFactor = secondFactor
+		return nil
+	})
+	xcheckf(ctx, err, "saving second factor setting")
+}
+
 // xcheckaccount fails with a user error for an account that isn't configured.
 func xcheckaccount(ctx context.Context, accountName string) {
 	if _, ok := mox.Conf.Account(accountName); !ok {

@@ -80,7 +80,7 @@ type Static struct {
 	TrustedProxies       []string       `sconf:"optional" sconf-doc:"IP addresses and networks (CIDR, e.g. 127.0.0.1 or 10.0.0.0/8) of proxies that connect on behalf of clients, such as a webmail on the same machine. Connections from these addresses to IMAP, IMAPS, Submission, Submissions and ManageSieve must start with a PROXY protocol version 2 header (binary, TCP over IPv4 or IPv6), which gives the client address used for logging, login history, rate limits and blocking after failed authentication attempts. A connection without a valid header is closed. A header with the LOCAL command keeps the proxy's own address. SMTP delivery on port 25 never reads a header. CalDAV believes the first address in the X-Forwarded-For HTTP header of requests from these addresses."`
 	TrustedProxyPrefixes []netip.Prefix `sconf:"-" json:"-"` // Parsed form of TrustedProxies.
 
-	Identity *Identity `sconf:"optional" sconf-doc:"Identity service: lets the listed apps trade an account's password for tokens, and sign in with those tokens instead of the password. Endpoints are served under /identity/ on every listener with AdminHTTP or AdminHTTPS: token (password and refresh_token grants), revoke and keys. Access tokens are signed with an Ed25519 key kept in the data directory as identity.key, and are accepted with SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve once TLS is active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP delivery or the account and admin web pages. If absent, there are no endpoints and no token sign-in."`
+	Identity *Identity `sconf:"optional" sconf-doc:"Identity service: lets the listed apps trade an account's password for tokens, and sign in with those tokens instead of the password. Endpoints are served under /identity/ on every listener with AdminHTTP or AdminHTTPS: token (password, refresh_token, factor, passkey_options and passkey grants), revoke, keys, app-passwords/ and factors/ (second factors: authenticator apps, passkeys and recovery codes; an account with a factor signs in with the password and the factor, or with a passkey alone). Access tokens are signed with an Ed25519 key kept in the data directory as identity.key, authenticator app secrets are sealed with a key in identity-factor.key, both included in backups. Access tokens are accepted with SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve once TLS is active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP delivery or the account and admin web pages. If absent, there are no endpoints and no token sign-in."`
 
 	// All IPs that were explicitly listened on for external SMTP. Only set when there
 	// are no unspecified external SMTP listeners and there is at most one for IPv4 and
@@ -103,8 +103,9 @@ type Identity struct {
 
 // IdentityClient is an app that may use the identity service.
 type IdentityClient struct {
-	Name       string `sconf-doc:"Name of the app, shown as the client of its sign-ins in the login history."`
-	SecretHash string `sconf-doc:"Bcrypt hash of the client secret, which the app sends with HTTP basic authentication to the token and revoke endpoints."`
+	Name       string   `sconf-doc:"Name of the app, shown as the client of its sign-ins in the login history."`
+	SecretHash string   `sconf-doc:"Bcrypt hash of the client secret, which the app sends with HTTP basic authentication to the token and revoke endpoints."`
+	Origins    []string `sconf:"optional" sconf-doc:"Web origins of the app, each https://host or https://host:port, for passkeys (WebAuthn). The app sends the origin and relying party id of a passkey ceremony; the origin must be one of these, the relying party id its host or a parent domain of it."`
 }
 
 // InitialMailboxes are mailboxes created for a new account.
@@ -317,6 +318,7 @@ type Domain struct {
 	TLSRPT                      *TLSRPT          `sconf:"optional" sconf-doc:"With TLSRPT a domain specifies in DNS where reports about encountered SMTP TLS behaviour should be sent. Useful for monitoring. Incoming TLS reports are automatically parsed, validated, added to metrics and stored in the reporting database for later display in the admin web pages."`
 	Routes                      []Route          `sconf:"optional" sconf-doc:"Routes for delivering outgoing messages through the queue. Each delivery attempt evaluates account routes, these domain routes and finally global routes. The transport of the first matching route is used in the delivery attempt. If no routes match, which is the default with no configured routes, messages are delivered directly from the queue."`
 	Aliases                     map[string]Alias `sconf:"optional" sconf-doc:"Aliases that cause messages to be delivered to one or more locally configured addresses. Keys are localparts (encoded, as they appear in email addresses)."`
+	SecondFactor                string           `sconf:"optional" sconf-doc:"Whether accounts of this domain (the account's Domain) must use a second factor: required or optional. Empty means optional. Only with the identity service configured. While required, the main password of such an account signs in only at the identity service, which asks for the second factor, and is refused on IMAP, Submission, ManageSieve, CalDAV, the webmail and account web pages and the webapi: mail apps use app passwords, Eigenpost's apps tokens and software send keys. An account without a factor yet gets tokens that only work to set one up. Domains added with 'mox config domain add' or the admin pages are written as required."`
 
 	Domain                  dns.Domain `sconf:"-"`
 	ClientSettingsDNSDomain dns.Domain `sconf:"-" json:"-"`

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -34,23 +35,23 @@ func appPasswordJSON(ap store.AppPasswordInfo) appPassword {
 	return appPassword{ap.ID, ap.Name, string(ap.Scope), ap.Created.UTC().Format(time.RFC3339), lastUsed, ap.LastAddress, ""}
 }
 
-// appPasswords serves the person's own app passwords: op is list, create or
-// remove. The app authenticates as for the token endpoint, and passes the
-// person's current access token, which names the account. Only an app's own
-// tokens are accepted: a token that leaked from another app can't be used here.
-func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Request, op string) {
+// personToken authenticates the app as for the token endpoint, and checks the
+// person's current access token in form field access_token, which names the
+// account. Only an app's own tokens are accepted: a token that leaked from another
+// app can't be used. It writes the error response if it fails.
+func (h handler) personToken(log mlog.Log, w http.ResponseWriter, r *http.Request) (clientID string, rt Token, ok bool) {
 	peer := webauth.RemoteIP(log, h.forwarded, r)
 	if peer == nil {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
-		return
+		return "", Token{}, false
 	}
-	clientID, ok := h.clientAuth(log, w, r, peer)
+	clientID, ok = h.clientAuth(log, w, r, peer)
 	if !ok {
-		return
+		return "", Token{}, false
 	}
 	if !parseForm(w, r) {
 		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
-		return
+		return "", Token{}, false
 	}
 
 	t, err := checkToken(r.Context(), r.PostForm.Get("access_token"))
@@ -58,7 +59,7 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 		err = fmt.Errorf("%w: token of another client", ErrInvalidToken)
 	}
 	if err == nil {
-		// A system or disabled account can't use app passwords, nor make them.
+		// A system or disabled account can't use app passwords or factors, nor make them.
 		if conf, ok := mox.Conf.Account(t.Subject); !ok {
 			err = fmt.Errorf("%w: unknown account", ErrInvalidToken)
 		} else {
@@ -67,12 +68,28 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 	}
 	if err != nil {
 		if !errors.Is(err, ErrInvalidToken) && !errors.Is(err, store.ErrLoginDisabled) {
-			log.Errorx("checking access token for app passwords", err)
+			log.Errorx("checking access token", err)
 			writeError(log, w, http.StatusInternalServerError, "server_error", "")
-			return
+			return "", Token{}, false
 		}
-		log.Infox("app password request with bad access token", err, slog.String("client", clientID))
+		log.Infox("identity request with bad access token", err, slog.String("client", clientID))
 		writeError(log, w, http.StatusUnauthorized, "invalid_token", "")
+		return "", Token{}, false
+	}
+	return clientID, t, true
+}
+
+// appPasswords serves the person's own app passwords: op is list, create or
+// remove. A token for setting up a second factor can't be used here. While the
+// account's domain requires a second factor, creating one needs a token of a
+// sign-in with one.
+func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Request, op string) {
+	_, t, ok := h.personToken(log, w, r)
+	if !ok {
+		return
+	}
+	if t.Setup {
+		writeError(log, w, http.StatusForbidden, "setup_required", "")
 		return
 	}
 	accName := t.Subject
@@ -92,6 +109,10 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 		writeJSON(log, w, http.StatusOK, resp)
 
 	case "create":
+		if mox.Conf.SecondFactorRequired(accName) && !slices.ContainsFunc(t.AMR, func(m string) bool { return m != "pwd" }) {
+			writeError(log, w, http.StatusForbidden, "factor_required", "")
+			return
+		}
 		name := r.PostForm.Get("name")
 		scope := store.AppPasswordScope(r.PostForm.Get("scope"))
 		value, ap, err := store.AppPasswordCreate(r.Context(), accName, name, scope)
@@ -107,6 +128,12 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 			return
 		}
 		log.Info("app password created", slog.String("account", accName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)))
+		store.Alert(log, accName, store.AlertMessage{
+			Subject: "New app password",
+			What:    fmt.Sprintf("An app password named %q was created for %s.", ap.Name, appPasswordScopeText(ap.Scope)),
+			Address: requestAddress(log, h.forwarded, r),
+			Device:  t.ClientName,
+		})
 		v := appPasswordJSON(ap)
 		v.Password = value
 		writeJSON(log, w, http.StatusCreated, v)
@@ -132,4 +159,28 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func appPasswordScopeText(scope store.AppPasswordScope) string {
+	switch scope {
+	case store.AppPasswordMail:
+		return "mail"
+	case store.AppPasswordCalendar:
+		return "calendar"
+	}
+	return "mail and calendar"
+}
+
+// requestAddress returns the visitor's address of a request to the factor or app
+// password endpoints, for alerts: client_ip from a trusted proxy, else the peer.
+func requestAddress(log mlog.Log, forwarded bool, r *http.Request) string {
+	peer := webauth.RemoteIP(log, forwarded, r)
+	if peer == nil {
+		return ""
+	}
+	ip, _, ok := visitor(r, peer)
+	if !ok {
+		return ""
+	}
+	return ip.String()
 }

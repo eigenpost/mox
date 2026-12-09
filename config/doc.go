@@ -832,13 +832,17 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 	# Identity service: lets the listed apps trade an account's password for tokens,
 	# and sign in with those tokens instead of the password. Endpoints are served
-	# under /identity/ on every listener with AdminHTTP or AdminHTTPS: token (password
-	# and refresh_token grants), revoke and keys. Access tokens are signed with an
-	# Ed25519 key kept in the data directory as identity.key, and are accepted with
-	# SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve once TLS is
-	# active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP delivery or
-	# the account and admin web pages. If absent, there are no endpoints and no token
-	# sign-in. (optional)
+	# under /identity/ on every listener with AdminHTTP or AdminHTTPS: token
+	# (password, refresh_token, factor, passkey_options and passkey grants), revoke,
+	# keys, app-passwords/ and factors/ (second factors: authenticator apps, passkeys
+	# and recovery codes; an account with a factor signs in with the password and the
+	# factor, or with a passkey alone). Access tokens are signed with an Ed25519 key
+	# kept in the data directory as identity.key, authenticator app secrets are sealed
+	# with a key in identity-factor.key, both included in backups. Access tokens are
+	# accepted with SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve
+	# once TLS is active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP
+	# delivery or the account and admin web pages. If absent, there are no endpoints
+	# and no token sign-in. (optional)
 	Identity:
 
 		# Apps that may trade a password for tokens, keyed by client id: 1 to 64
@@ -854,6 +858,13 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# Bcrypt hash of the client secret, which the app sends with HTTP basic
 				# authentication to the token and revoke endpoints.
 				SecretHash:
+
+				# Web origins of the app, each https://host or https://host:port, for passkeys
+				# (WebAuthn). The app sends the origin and relying party id of a passkey ceremony;
+				# the origin must be one of these, the relying party id its host or a parent
+				# domain of it. (optional)
+				Origins:
+					-
 
 # domains.conf
 
@@ -1099,6 +1110,17 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 					# If true, members are allowed to send messages with this alias address in the
 					# message From header. (optional)
 					AllowMsgFrom: false
+
+			# Whether accounts of this domain (the account's Domain) must use a second factor:
+			# required or optional. Empty means optional. Only with the identity service
+			# configured. While required, the main password of such an account signs in only
+			# at the identity service, which asks for the second factor, and is refused on
+			# IMAP, Submission, ManageSieve, CalDAV, the webmail and account web pages and the
+			# webapi: mail apps use app passwords, Eigenpost's apps tokens and software send
+			# keys. An account without a factor yet gets tokens that only work to set one up.
+			# Domains added with 'mox config domain add' or the admin pages are written as
+			# required. (optional)
+			SecondFactor:
 
 	# Accounts represent mox users, each with a password and email address(es) to
 	# which email can be delivered (possibly at different domains). Each account has

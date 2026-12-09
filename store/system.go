@@ -31,6 +31,8 @@ func LoginRefused(conf config.Account) error {
 func LoginRefusedResult(err error) AuthResult {
 	if errors.Is(err, ErrSystemAccount) {
 		return AuthSystemAccount
+	} else if errors.Is(err, ErrFactorRequired) {
+		return AuthFactorRequired
 	}
 	return AuthLoginDisabled
 }

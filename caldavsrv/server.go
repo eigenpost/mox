@@ -177,16 +177,26 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		acc, accName, err = store.OpenEmailAuth(log, email, password, true)
+		if err == nil {
+			// Calendar apps then ask for another password: an app password works.
+			if err = store.PasswordLoginRefused(acc.Name); err != nil {
+				xerr := acc.Close()
+				log.Check(xerr, "closing account")
+			}
+		}
 	}
 	la.AccountName = accName
 	if err != nil {
 		add(remoteIP, t0, 1)
-		if errors.Is(err, mox.ErrDomainNotFound) || errors.Is(err, mox.ErrAddressNotFound) || errors.Is(err, store.ErrUnknownCredentials) || errors.Is(err, store.ErrLoginDisabled) {
+		if errors.Is(err, mox.ErrDomainNotFound) || errors.Is(err, mox.ErrAddressNotFound) || errors.Is(err, store.ErrUnknownCredentials) || errors.Is(err, store.ErrLoginDisabled) || errors.Is(err, store.ErrFactorRequired) {
 			la.Result = store.AuthBadCredentials
 			msg := "use http basic auth with email address as username"
 			if errors.Is(err, store.ErrLoginDisabled) {
 				la.Result = store.LoginRefusedResult(err)
 				msg = "login is disabled for this account"
+			} else if errors.Is(err, store.ErrFactorRequired) {
+				la.Result = store.AuthFactorRequired
+				msg = "second factor required, use an app password"
 			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="caldav"`)
 			http.Error(w, "401 - unauthorized - "+msg, http.StatusUnauthorized)

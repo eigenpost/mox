@@ -640,6 +640,11 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 			if _, err := bcrypt.Cost([]byte(client.SecretHash)); err != nil {
 				addErrorf("identity client %q: secret hash is not a bcrypt hash: %v", id, err)
 			}
+			for _, o := range client.Origins {
+				if _, err := ParseWebOrigin(o); err != nil {
+					addErrorf("identity client %q: origin %q: %v", id, o, err)
+				}
+			}
 		}
 	}
 
@@ -1280,6 +1285,12 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 		}
 
 		domain.Domain = dnsdomain
+
+		switch domain.SecondFactor {
+		case "", "optional", "required":
+		default:
+			addDomainErrorf("SecondFactor must be required or optional, not %q", domain.SecondFactor)
+		}
 
 		if domain.ClientSettingsDomain != "" {
 			csd, err := dns.ParseDomain(domain.ClientSettingsDomain)

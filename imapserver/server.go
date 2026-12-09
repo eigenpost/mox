@@ -2714,6 +2714,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 	var account *store.Account
 	var username string
 	var sessionID string // For a sign-in with an identity access token.
+	var viaPassword bool // The main password, refused when a second factor is required.
 	defer func() {
 		if account != nil {
 			err := account.Close()
@@ -2757,6 +2758,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 			}
 			xusercodeErrorf("", "error")
 		}
+		viaPassword = !store.IsAppPassword(password)
 
 	case "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-1":
 		// todo: improve handling of errors during scram. e.g. invalid parameters. should we abort the imap command, or continue until the end and respond with a scram-level error?
@@ -2859,6 +2861,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		// Client must still respond, but there is nothing to say. See ../rfc/9051:6221
 		// The message should be empty. todo: should we require it is empty?
 		xreadContinuation()
+		viaPassword = true
 
 	case "EXTERNAL":
 		c.loginAttempt.AuthMech = "external"
@@ -2945,6 +2948,9 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		// No AUTHENTICATIONFAILED code, clients could prompt users for different password.
 		xuserErrorf("%w", err)
 	}
+	if viaPassword {
+		c.xpasswordRefused(account.Name, username)
+	}
 
 	// We may already have TLS credentials. They won't have been enabled, or we could
 	// get here due to the state machine that doesn't allow authentication while being
@@ -3020,6 +3026,17 @@ func (c *conn) xopenEmailAuth(username, password string, checkLoginDisabled bool
 	return acc, accName, nil
 }
 
+// xpasswordRefused fails the sign-in with the main password of an account whose
+// domain requires a second factor. AUTHENTICATIONFAILED makes mail apps ask for
+// another password: an app password works.
+func (c *conn) xpasswordRefused(accountName, username string) {
+	if err := store.PasswordLoginRefused(accountName); err != nil {
+		c.loginAttempt.Result = store.AuthFactorRequired
+		c.log.Info("main password refused, second factor required", slog.String("username", username))
+		xusercodeErrorf("AUTHENTICATIONFAILED", "%s", err)
+	}
+}
+
 // Login logs in with username and password.
 //
 // Status: Not authenticated.
@@ -3088,6 +3105,9 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 			c.xsanity(err, "close account")
 		}
 	}()
+	if !store.IsAppPassword(password) {
+		c.xpasswordRefused(account.Name, username)
+	}
 
 	// We may already have TLS credentials. They won't have been enabled, or we could
 	// get here due to the state machine that doesn't allow authentication while being

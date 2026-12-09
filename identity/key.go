@@ -92,6 +92,10 @@ func Init(ctx context.Context) error {
 		return nil
 	}
 
+	if err := initFactorKey(); err != nil {
+		return err
+	}
+
 	keys.Lock()
 	defer keys.Unlock()
 	kf, err := readKeyFile()

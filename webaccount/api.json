@@ -1969,6 +1969,11 @@
 					"Docs": "Password used on a system account, whose apps should use a send key."
 				},
 				{
+					"Name": "AuthFactorRequired",
+					"Value": "factorrequired",
+					"Docs": "Main password used on a mail protocol while the account's domain requires a second factor."
+				},
+				{
 					"Name": "AuthError",
 					"Value": "error",
 					"Docs": ""

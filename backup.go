@@ -386,11 +386,14 @@ func xbackupctl(ctx context.Context, xctl *ctl) {
 	backupDB(tlsrptdb.ResultDB, "tlsrptresult.db")
 	backupFile("receivedid.key")
 
-	// Signing keys of the identity service, only present when it is configured.
-	if _, err := os.Stat(filepath.Join(srcDataDir, identity.KeyFile)); err == nil {
-		backupFile(identity.KeyFile)
-	} else if !os.IsNotExist(err) {
-		xerrx("copying identity key", err)
+	// Signing keys of the identity service, and the key sealing authenticator app
+	// secrets, only present when it is configured.
+	for _, name := range []string{identity.KeyFile, identity.FactorKeyFile} {
+		if _, err := os.Stat(filepath.Join(srcDataDir, name)); err == nil {
+			backupFile(name)
+		} else if !os.IsNotExist(err) {
+			xerrx("copying identity key", err, slog.String("file", name))
+		}
 	}
 
 	// Acme directory is optional.
@@ -678,7 +681,7 @@ func xbackupctl(ctx context.Context, xctl *ctl) {
 		}
 
 		switch p {
-		case "auth.db", "dmarcrpt.db", "dmarceval.db", "mtasts.db", "tlsrpt.db", "tlsrptresult.db", "receivedid.key", identity.KeyFile, "ctl":
+		case "auth.db", "dmarcrpt.db", "dmarceval.db", "mtasts.db", "tlsrpt.db", "tlsrptresult.db", "receivedid.key", identity.KeyFile, identity.FactorKeyFile, "ctl":
 			// Already handled.
 			return nil
 		case "lastknownversion": // Optional file, not yet handled.
