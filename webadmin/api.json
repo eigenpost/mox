@@ -834,6 +834,46 @@
 			"Returns": []
 		},
 		{
+			"Name": "AppPasswords",
+			"Docs": "AppPasswords lists an account's app passwords, without their values, oldest\nfirst. Only the person makes their own, there is no create here.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"AppPasswordInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AppPasswordRemove",
+			"Docs": "AppPasswordRemove removes an app password of an account. New sign-ins with it\nfail at once.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "id",
+					"Typewords": [
+						"int64"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "AccountSuppressionList",
 			"Docs": "AccountSuppressionList lists the addresses an account's outgoing mail isn't\ndelivered to, as the account's own SuppressionList does.",
 			"Params": [
@@ -5540,6 +5580,55 @@
 			]
 		},
 		{
+			"Name": "AppPasswordInfo",
+			"Docs": "AppPasswordInfo is an app password without its hash, for listing.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Name",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Scope",
+					"Docs": "",
+					"Typewords": [
+						"AppPasswordScope"
+					]
+				},
+				{
+					"Name": "Created",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastUsed",
+					"Docs": "Nil until first used.",
+					"Typewords": [
+						"nullable",
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastAddress",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				}
+			]
+		},
+		{
 			"Name": "Suppression",
 			"Docs": "Suppression is an address to which messages will not be delivered. Attempts to\ndeliver or queue will result in an immediate permanent failure to deliver.",
 			"Fields": [
@@ -7967,6 +8056,27 @@
 			"Name": "Localpart",
 			"Docs": "Localpart is a decoded local part of an email address, before the \"@\".\nFor quoted strings, values do not hold the double quote or escaping backslashes.\nAn empty string can be a valid localpart.\nLocalparts are in Unicode NFC.",
 			"Values": null
+		},
+		{
+			"Name": "AppPasswordScope",
+			"Docs": "AppPasswordScope is what an app password may be used for.",
+			"Values": [
+				{
+					"Name": "AppPasswordMail",
+					"Value": "mail",
+					"Docs": "IMAP, submission, ManageSieve."
+				},
+				{
+					"Name": "AppPasswordCalendar",
+					"Value": "calendar",
+					"Docs": "CalDAV."
+				},
+				{
+					"Name": "AppPasswordBoth",
+					"Value": "both",
+					"Docs": ""
+				}
+			]
 		},
 		{
 			"Name": "IP",

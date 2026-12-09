@@ -35,29 +35,11 @@ type Token struct {
 // The caller must check store.LoginRefused like after a password. For a bad
 // token, or an address of another account, ErrInvalidToken is returned.
 func OpenAccount(ctx context.Context, log mlog.Log, address, token string) (racc *store.Account, rt Token, rerr error) {
-	if !Enabled() {
-		return nil, Token{}, fmt.Errorf("%w: identity service not configured", ErrInvalidToken)
-	}
-	c, err := verifyToken(token)
+	t, err := checkToken(ctx, token)
 	if err != nil {
-		return nil, Token{}, err
-	}
-	name, ok := clientName(c.ClientID)
-	if !ok {
-		return nil, Token{}, fmt.Errorf("%w: unknown client", ErrInvalidToken)
-	}
-	t := Token{c, name}
-	if store.IdentitySessionEnded(c.SessionID) {
-		return nil, t, fmt.Errorf("%w: session ended", ErrInvalidToken)
-	}
-	s, err := store.IdentitySessionGet(ctx, c.SessionID)
-	if errors.Is(err, store.ErrIdentitySessionUnknown) {
-		return nil, t, fmt.Errorf("%w: unknown or ended session", ErrInvalidToken)
-	} else if err != nil {
 		return nil, t, err
-	} else if s.ClientID != c.ClientID || s.AccountName != c.Subject {
-		return nil, t, fmt.Errorf("%w: session does not match token", ErrInvalidToken)
 	}
+	c := t.Claims
 
 	if address == "" {
 		address = c.Email
@@ -74,6 +56,36 @@ func OpenAccount(ctx context.Context, log mlog.Log, address, token string) (racc
 		return nil, t, fmt.Errorf("%w: address of another account", ErrInvalidToken)
 	}
 	return acc, t, nil
+}
+
+// checkToken checks an access token locally: its signature, expiry, audience and
+// issuer, and that its session and client still exist. For a bad token,
+// ErrInvalidToken is returned, with the token's claims if they could be read.
+func checkToken(ctx context.Context, token string) (Token, error) {
+	if !Enabled() {
+		return Token{}, fmt.Errorf("%w: identity service not configured", ErrInvalidToken)
+	}
+	c, err := verifyToken(token)
+	if err != nil {
+		return Token{}, err
+	}
+	name, ok := clientName(c.ClientID)
+	if !ok {
+		return Token{}, fmt.Errorf("%w: unknown client", ErrInvalidToken)
+	}
+	t := Token{c, name}
+	if store.IdentitySessionEnded(c.SessionID) {
+		return t, fmt.Errorf("%w: session ended", ErrInvalidToken)
+	}
+	s, err := store.IdentitySessionGet(ctx, c.SessionID)
+	if errors.Is(err, store.ErrIdentitySessionUnknown) {
+		return t, fmt.Errorf("%w: unknown or ended session", ErrInvalidToken)
+	} else if err != nil {
+		return t, err
+	} else if s.ClientID != c.ClientID || s.AccountName != c.Subject {
+		return t, fmt.Errorf("%w: session does not match token", ErrInvalidToken)
+	}
+	return t, nil
 }
 
 // ParseXOAUTH2 parses the initial response of SASL XOAUTH2:

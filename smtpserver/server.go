@@ -1302,10 +1302,21 @@ func (c *conn) cmdStarttls(p *parser) {
 }
 
 // ../rfc/4954:139
-// xopenEmailAuth checks a password given with PLAIN or LOGIN, or a send key: the
-// password itself is needed to recognize a key, so no other mechanism can carry
-// one. A key sets viaSendKey and names its app as the login attempt's client.
+// xopenEmailAuth checks a password given with PLAIN or LOGIN, a send key or an app
+// password: the password itself is needed to recognize a key or app password, so
+// no other mechanism can carry one. A key sets viaSendKey and names its app as the
+// login attempt's client, as does an app password, which also needs TLS.
 func (c *conn) xopenEmailAuth(la *store.LoginAttempt, viaSendKey *bool, username, password string) (*store.Account, string, error) {
+	if store.IsAppPassword(password) {
+		if !c.tls {
+			xsmtpUserErrorf(smtp.C538EncReqForAuth, smtp.SePol7EncReqForAuth11, "app password requires tls")
+		}
+		acc, accName, ap, err := store.OpenEmailAppPassword(context.TODO(), c.log, username, password, store.AppPasswordMail, c.remoteIP.String())
+		if err == nil {
+			la.UserAgent = ap.Name
+		}
+		return acc, accName, err
+	}
 	if !store.IsSendKey(password) {
 		return store.OpenEmailAuth(c.log, username, password, false)
 	}
@@ -1480,7 +1491,7 @@ func (c *conn) cmdAuth(p *parser) {
 		// clients, see Internet-Draft (I-D):
 		// https://datatracker.ietf.org/doc/html/draft-murchison-sasl-login-00
 
-		la.LoginAddress = "login"
+		la.AuthMech = "login"
 
 		// ../rfc/4954:343
 		// ../rfc/4954:326

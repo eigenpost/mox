@@ -2015,6 +2015,9 @@ func (Admin) SetPassword(ctx context.Context, accountName, password string) {
 	if store.IsSendKey(password) {
 		xusererrorf(ctx, "password must not start with %q", store.SendKeyPrefix)
 	}
+	if store.IsAppPassword(password) {
+		xusererrorf(ctx, "password must not start with %q", store.AppPasswordPrefix)
+	}
 	acc, err := store.OpenAccount(log, accountName, false)
 	xcheckf(ctx, err, "open account")
 	defer func() {
@@ -2133,6 +2136,26 @@ func (Admin) SendKeyRemove(ctx context.Context, accountName string, id int64) {
 	}()
 	err := acc.SendKeyRemove(ctx, id)
 	xcheckSendKeyErr(ctx, err, "removing send key")
+}
+
+// AppPasswords lists an account's app passwords, without their values, oldest
+// first. Only the person makes their own, there is no create here.
+func (Admin) AppPasswords(ctx context.Context, accountName string) []store.AppPasswordInfo {
+	xcheckaccount(ctx, accountName)
+	l, err := store.AppPasswords(ctx, accountName)
+	xcheckf(ctx, err, "listing app passwords")
+	return l
+}
+
+// AppPasswordRemove removes an app password of an account. New sign-ins with it
+// fail at once.
+func (Admin) AppPasswordRemove(ctx context.Context, accountName string, id int64) {
+	xcheckaccount(ctx, accountName)
+	err := store.AppPasswordRemove(ctx, accountName, id)
+	if errors.Is(err, store.ErrAppPasswordUnknown) {
+		xcheckuserf(ctx, err, "removing app password")
+	}
+	xcheckf(ctx, err, "removing app password")
 }
 
 // xcheckaccount fails with a user error for an account that isn't configured.

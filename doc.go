@@ -72,6 +72,8 @@ any parameters. Followed by the help and usage information for each command.
 	mox config sendkey add account name
 	mox config sendkey list account
 	mox config sendkey rm account id
+	mox config apppassword list account
+	mox config apppassword rm account id
 	mox config identity client add id name
 	mox config identity client rm id
 	mox config address add address account
@@ -1047,6 +1049,24 @@ Remove a send key of an account. It stops working at once.
 The id is listed by "mox config sendkey list".
 
 	usage: mox config sendkey rm account id
+
+# mox config apppassword list
+
+List the app passwords of an account, without their values.
+
+App passwords are made by the person, one per device or mail app, and are used
+as the password on IMAP, submission and ManageSieve (scope mail or both), or
+CalDAV (scope calendar or both).
+
+	usage: mox config apppassword list account
+
+# mox config apppassword rm
+
+Remove an app password of an account. New sign-ins with it fail at once.
+
+The id is listed by "mox config apppassword list".
+
+	usage: mox config apppassword rm account id
 
 # mox config identity client add
 

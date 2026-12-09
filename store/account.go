@@ -2593,6 +2593,10 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 		// Submission would take it for a send key and never check the password.
 		return fmt.Errorf("password must not start with %q", SendKeyPrefix)
 	}
+	if IsAppPassword(password) {
+		// It would only ever be checked as an app password, never as the password.
+		return fmt.Errorf("password must not start with %q", AppPasswordPrefix)
+	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -2633,6 +2637,10 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 	// out someone who knew it, so the apps signed in with it must sign in again.
 	if _, err := IdentitySessionsEndAccount(context.TODO(), log, a.Name); err != nil {
 		return fmt.Errorf("ending identity sessions after password change: %v", err)
+	}
+	// Whoever knew the old password could have made app passwords with it.
+	if _, err := AppPasswordsRemoveAccount(context.TODO(), log, a.Name); err != nil {
+		return fmt.Errorf("removing app passwords after password change: %v", err)
 	}
 	return nil
 }
@@ -3321,8 +3329,10 @@ func OpenEmailAuth(log mlog.Log, email string, password string, checkLoginDisabl
 	}()
 
 	// Send keys are only for submission, which checks them with OpenEmailSendKey. No
-	// password starts like a key, SetPassword refuses it.
-	if IsSendKey(password) {
+	// password starts like a key, SetPassword refuses it. Likewise app passwords,
+	// which only the protocols that accept them check, with OpenEmailAppPassword:
+	// never the identity service or the web pages.
+	if IsSendKey(password) || IsAppPassword(password) {
 		return nil, "", ErrUnknownCredentials
 	}
 

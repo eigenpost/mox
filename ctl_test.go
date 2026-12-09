@@ -353,6 +353,23 @@ func TestCtl(t *testing.T) {
 		ctlcmdConfigSendkeyRemove(xctl, "mjl2", keys[0].ID)
 	})
 
+	// "apppasswordlist", "apppasswordrm"
+	_, phone, err := store.AppPasswordCreate(ctxbg, "mjl2", "phone", store.AppPasswordMail)
+	tcheck(t, err, "create app password")
+	_, _, err = store.AppPasswordCreate(ctxbg, "mjl2", "tablet", store.AppPasswordCalendar)
+	tcheck(t, err, "create app password")
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigApppasswordList(xctl, "mjl2")
+	})
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigApppasswordRemove(xctl, "mjl2", phone.ID)
+	})
+	aps, err := store.AppPasswords(ctxbg, "mjl2")
+	tcheck(t, err, "list app passwords")
+	if len(aps) != 1 || aps[0].Name != "tablet" {
+		t.Fatalf("app passwords after rm: %v", aps)
+	}
+
 	// "identityclientrm"
 	webmailSession, _, err := store.IdentitySessionAdd(ctxbg, "webmail", "mjl2", "mjl2@mox2.example", "", "")
 	tcheck(t, err, "add identity session")
@@ -374,6 +391,10 @@ func TestCtl(t *testing.T) {
 	// Removing an account ends its identity sessions.
 	if !store.IdentitySessionEnded(webmailSession.SessionID) {
 		t.Fatalf("identity session not ended after account removal")
+	}
+	// And removes its app passwords.
+	if aps, err := store.AppPasswords(ctxbg, "mjl2"); err != nil || len(aps) != 0 {
+		t.Fatalf("app passwords after account removal: %v %v", aps, err)
 	}
 
 	// "domaindisabled"

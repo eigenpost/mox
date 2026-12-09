@@ -31,9 +31,9 @@ const ClientSecretPrefix = "epcs_"
 // Path is where the endpoints are served, on the listeners with the admin pages.
 const Path = "/identity/"
 
-// Handler returns the handler for the token, revoke and keys endpoints, below
-// Path. With forwarded, the peer's address is taken from X-Forwarded-For, like
-// for the admin pages.
+// Handler returns the handler for the token, revoke, keys and app password
+// endpoints, below Path. With forwarded, the peer's address is taken from
+// X-Forwarded-For, like for the admin pages.
 func Handler(forwarded bool) http.Handler {
 	return handler{forwarded}
 }
@@ -65,6 +65,13 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.revoke(log, w, r)
+	case "app-passwords/list", "app-passwords/create", "app-passwords/remove":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "405 - method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		h.appPasswords(log, w, r, strings.TrimPrefix(r.URL.Path, Path+"app-passwords/"))
 	case "keys":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")

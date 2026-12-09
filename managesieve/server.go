@@ -877,7 +877,19 @@ func (c *conn) cmdAuthenticate() {
 			xno("AUTH-TOO-WEAK", "cannot assume other role")
 		}
 		var err error
-		acc, c.loginAttempt.AccountName, err = store.OpenEmailAuth(c.log, username, password, false)
+		if store.IsAppPassword(password) {
+			// Also on a listener that allows passwords without TLS.
+			if !c.tls {
+				xno("ENCRYPT-NEEDED", "tls required for app password")
+			}
+			var ap store.AppPasswordInfo
+			acc, c.loginAttempt.AccountName, ap, err = store.OpenEmailAppPassword(context.TODO(), c.log, username, password, store.AppPasswordMail, c.remoteIP.String())
+			if err == nil {
+				c.loginAttempt.UserAgent = ap.Name
+			}
+		} else {
+			acc, c.loginAttempt.AccountName, err = store.OpenEmailAuth(c.log, username, password, false)
+		}
 		if err != nil {
 			if errors.Is(err, store.ErrUnknownCredentials) {
 				c.loginAttempt.Result = store.AuthBadCredentials

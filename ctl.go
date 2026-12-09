@@ -1225,6 +1225,48 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		xctl.xcheck(err, "removing send key")
 		xctl.xwriteok()
 
+	case "apppasswordlist":
+		/* protocol:
+		> "apppasswordlist"
+		> account
+		< "ok" or error
+		< stream
+		*/
+		account := xctl.xread()
+		if _, ok := mox.Conf.Account(account); !ok {
+			xctl.xcheck(errors.New("no such account"), "looking up account")
+		}
+		l, err := store.AppPasswords(ctx, account)
+		xctl.xcheck(err, "listing app passwords")
+		xctl.xwriteok()
+		xw := xctl.writer()
+		fmt.Fprintf(xw, "# id, name, scope, created, last used, last address (%d)\n", len(l))
+		for _, ap := range l {
+			lastUsed, lastAddress := "-", "-"
+			if ap.LastUsed != nil {
+				lastUsed = ap.LastUsed.Format(time.RFC3339)
+			}
+			if ap.LastAddress != "" {
+				lastAddress = ap.LastAddress
+			}
+			fmt.Fprintf(xw, "%d\t%q\t%s\t%s\t%s\t%s\n", ap.ID, ap.Name, ap.Scope, ap.Created.Format(time.RFC3339), lastUsed, lastAddress)
+		}
+		xw.xclose()
+
+	case "apppasswordrm":
+		/* protocol:
+		> "apppasswordrm"
+		> account
+		> id
+		< "ok" or error
+		*/
+		account := xctl.xread()
+		id, err := strconv.ParseInt(xctl.xread(), 10, 64)
+		xctl.xcheck(err, "parsing id")
+		err = store.AppPasswordRemove(ctx, account, id)
+		xctl.xcheck(err, "removing app password")
+		xctl.xwriteok()
+
 	case "tlspubkeylist":
 		/* protocol:
 		> "tlspubkeylist"

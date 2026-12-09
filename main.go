@@ -155,6 +155,8 @@ var commands = []struct {
 	{"config sendkey add", cmdConfigSendkeyAdd},
 	{"config sendkey list", cmdConfigSendkeyList},
 	{"config sendkey rm", cmdConfigSendkeyRemove},
+	{"config apppassword list", cmdConfigApppasswordList},
+	{"config apppassword rm", cmdConfigApppasswordRemove},
 	{"config identity client add", cmdConfigIdentityClientAdd},
 	{"config identity client rm", cmdConfigIdentityClientRemove},
 	{"config address add", cmdConfigAddressAdd},
@@ -1241,6 +1243,55 @@ The id is listed by "mox config sendkey list".
 
 func ctlcmdConfigSendkeyRemove(ctl *ctl, account string, id int64) {
 	ctl.xwrite("sendkeyrm")
+	ctl.xwrite(account)
+	ctl.xwrite(fmt.Sprint(id))
+	ctl.xreadok()
+}
+
+func cmdConfigApppasswordList(c *cmd) {
+	c.params = "account"
+	c.help = `List the app passwords of an account, without their values.
+
+App passwords are made by the person, one per device or mail app, and are used
+as the password on IMAP, submission and ManageSieve (scope mail or both), or
+CalDAV (scope calendar or both).
+`
+	args := c.Parse()
+	if len(args) != 1 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	ctlcmdConfigApppasswordList(xctl(), args[0])
+}
+
+func ctlcmdConfigApppasswordList(ctl *ctl, account string) {
+	ctl.xwrite("apppasswordlist")
+	ctl.xwrite(account)
+	ctl.xreadok()
+	ctl.xstreamto(os.Stdout)
+}
+
+func cmdConfigApppasswordRemove(c *cmd) {
+	c.params = "account id"
+	c.help = `Remove an app password of an account. New sign-ins with it fail at once.
+
+The id is listed by "mox config apppassword list".
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+	id, err := strconv.ParseInt(args[1], 10, 64)
+	xcheckf(err, "parsing id")
+
+	mustLoadConfig()
+	ctlcmdConfigApppasswordRemove(xctl(), args[0], id)
+	fmt.Println("app password removed")
+}
+
+func ctlcmdConfigApppasswordRemove(ctl *ctl, account string, id int64) {
+	ctl.xwrite("apppasswordrm")
 	ctl.xwrite(account)
 	ctl.xwrite(fmt.Sprint(id))
 	ctl.xreadok()

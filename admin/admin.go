@@ -779,6 +779,9 @@ func AccountRemove(ctx context.Context, account string) (rerr error) {
 	if _, err := store.IdentitySessionsEndAccount(context.Background(), log, account); err != nil {
 		return fmt.Errorf("account removed, but ending its identity sessions failed: %v", err)
 	}
+	if _, err := store.AppPasswordsRemoveAccount(context.Background(), log, account); err != nil {
+		return fmt.Errorf("account removed, but removing its app passwords failed: %v", err)
+	}
 	return nil
 }
 

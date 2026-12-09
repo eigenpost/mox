@@ -160,7 +160,24 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	acc, accName, err := store.OpenEmailAuth(log, email, password, true)
+	var acc *store.Account
+	var accName string
+	var err error
+	if store.IsAppPassword(password) {
+		la.AuthMech = "basic"
+		var ap store.AppPasswordInfo
+		acc, accName, ap, err = store.OpenEmailAppPassword(ctx, log, email, password, store.AppPasswordCalendar, remoteIP.String())
+		if err == nil {
+			la.UserAgent = ap.Name
+			conf, _ := acc.Conf()
+			if err = store.LoginRefused(conf); err != nil {
+				xerr := acc.Close()
+				log.Check(xerr, "closing account")
+			}
+		}
+	} else {
+		acc, accName, err = store.OpenEmailAuth(log, email, password, true)
+	}
 	la.AccountName = accName
 	if err != nil {
 		add(remoteIP, t0, 1)

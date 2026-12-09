@@ -2748,7 +2748,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		}
 
 		var err error
-		account, c.loginAttempt.AccountName, err = store.OpenEmailAuth(c.log, username, password, false)
+		account, c.loginAttempt.AccountName, err = c.xopenEmailAuth(username, password, false)
 		if err != nil {
 			if errors.Is(err, store.ErrUnknownCredentials) {
 				c.loginAttempt.Result = store.AuthBadCredentials
@@ -2989,6 +2989,37 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 	c.xwriteresultf("%s OK [CAPABILITY %s] authenticate done", tag, c.capabilities())
 }
 
+// xopenEmailAuth checks a password given with PLAIN or LOGIN, or an app password:
+// the value itself tells them apart, so no other mechanism can carry one. An app
+// password needs TLS, also on a listener that allows passwords without it, and
+// names its app as the login attempt's client.
+func (c *conn) xopenEmailAuth(username, password string, checkLoginDisabled bool) (*store.Account, string, error) {
+	if !store.IsAppPassword(password) {
+		return store.OpenEmailAuth(c.log, username, password, checkLoginDisabled)
+	}
+	if !c.tls {
+		xusercodeErrorf("PRIVACYREQUIRED", "tls required for app password")
+	}
+	acc, accName, ap, err := store.OpenEmailAppPassword(context.TODO(), c.log, username, password, store.AppPasswordMail, c.remoteIP.String())
+	if err != nil {
+		return nil, accName, err
+	}
+	c.loginAttempt.UserAgent = ap.Name
+	if checkLoginDisabled {
+		if conf, ok := acc.Conf(); !ok {
+			err = errors.New("cannot find config for account")
+		} else {
+			err = store.LoginRefused(conf)
+		}
+		if err != nil {
+			xerr := acc.Close()
+			c.log.Check(xerr, "closing account")
+			return nil, accName, err
+		}
+	}
+	return acc, accName, nil
+}
+
 // Login logs in with username and password.
 //
 // Status: Not authenticated.
@@ -3032,7 +3063,7 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 		}
 	}()
 
-	account, accName, err := store.OpenEmailAuth(c.log, username, password, true)
+	account, accName, err := c.xopenEmailAuth(username, password, true)
 	c.loginAttempt.AccountName = accName
 	if err != nil {
 		var code string
