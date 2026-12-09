@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/user"
@@ -606,6 +607,26 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 		addErrorf("hostname must be in unicode form %q instead of %q", hostname.Name(), c.Hostname)
 	}
 	c.HostnameDomain = hostname
+
+	c.TrustedProxyPrefixes = nil
+	for _, s := range c.TrustedProxies {
+		var prefix netip.Prefix
+		if strings.Contains(s, "/") {
+			prefix, err = netip.ParsePrefix(s)
+		} else {
+			var addr netip.Addr
+			addr, err = netip.ParseAddr(s)
+			if err == nil && addr.Zone() != "" {
+				err = errors.New("ip address with zone not supported")
+			}
+			prefix = netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen())
+		}
+		if err != nil {
+			addErrorf("parsing trusted proxy %q: %v", s, err)
+			continue
+		}
+		c.TrustedProxyPrefixes = append(c.TrustedProxyPrefixes, prefix.Masked())
+	}
 
 	if c.HostTLSRPT.Account != "" {
 		tlsrptLocalpart, err := smtp.ParseLocalpart(c.HostTLSRPT.Localpart)

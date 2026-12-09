@@ -201,7 +201,8 @@ type conn struct {
 	tw                *moxio.TraceWriter
 	bw                *bufio.Writer
 	log               mlog.Log
-	remoteIP          net.IP
+	remoteIP          net.IP // Of the client, from a PROXY header if the peer is a trusted proxy.
+	proxied           bool   // Whether remoteIP came from a PROXY header.
 	baseTLSConfig     *tls.Config
 	noRequireSTARTTLS bool
 	listenerName      string
@@ -239,7 +240,18 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, n
 	})
 	c.setupIO()
 
-	c.log.Info("new connection", slog.Any("remote", c.conn.RemoteAddr()), slog.Any("local", c.conn.LocalAddr()), slog.String("listener", listenerName))
+	// A trusted proxy, such as a webmail, tells us which client it connects for in a
+	// PROXY header, before the greeting.
+	ip, proxied, err := mox.ProxyRemoteIP(nc, remoteIP)
+	if err != nil {
+		c.log.Infox("reading proxy header from trusted proxy, closing connection", err, slog.Any("proxy", nc.RemoteAddr()), slog.String("listener", listenerName))
+		err := nc.Close()
+		c.log.Check(err, "closing connection")
+		return
+	}
+	c.remoteIP, c.proxied = ip, proxied
+
+	c.log.Info("new connection", slog.Any("remote", c.remoteAddr()), slog.Any("local", c.conn.LocalAddr()), slog.String("listener", listenerName))
 
 	defer func() {
 		err := c.conn.Close()
@@ -276,20 +288,20 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, n
 	default:
 	}
 
-	if !limiterConnectionrate.Add(c.remoteIP, time.Now(), 1) {
+	if !c.limitAdd(limiterConnectionrate, 1) {
 		c.xwriteResponse("BYE", "", "connection rate from your ip or network too high, slow down please")
 		return
 	}
-	if !mox.LimiterFailedAuth.CanAdd(c.remoteIP, time.Now(), 1) {
+	if !c.limitCanAdd(mox.LimiterFailedAuth, 1) {
 		metrics.AuthenticationRatelimitedInc("managesieve")
 		c.xwriteResponse("BYE", "", "too many authentication failures")
 		return
 	}
-	if !limiterConnections.Add(c.remoteIP, time.Now(), 1) {
+	if !c.limitAdd(limiterConnections, 1) {
 		c.xwriteResponse("BYE", "", "too many open connections from your ip or network")
 		return
 	}
-	defer limiterConnections.Add(c.remoteIP, time.Now(), -1)
+	defer c.limitAdd(limiterConnections, -1)
 
 	mox.Connections.Register(nc, "managesieve", listenerName)
 	defer mox.Connections.Unregister(nc)
@@ -798,7 +810,7 @@ func (c *conn) cmdAuthenticate() {
 		if c.loginAttempt.Result == store.AuthSuccess {
 			mox.LimiterFailedAuth.Reset(c.remoteIP, time.Now())
 		} else if !missingDerivedSecrets {
-			mox.LimiterFailedAuth.Add(c.remoteIP, time.Now(), 1)
+			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
 		store.LoginAttemptAdd(context.Background(), c.log, *c.loginAttempt)
 		c.loginAttempt = nil
@@ -1088,4 +1100,31 @@ func (c *conn) cmdRenamescript() {
 		return store.SieveScriptRename(tx, oldName, newName)
 	})
 	c.xwriteResponse("OK", "", "")
+}
+
+// limitAdd adds n for the client's IP to limiter l. An IP passed on by a trusted
+// proxy is never exempt from limits, unlike the loopback IP of a proxy connecting
+// for itself can be.
+func (c *conn) limitAdd(l *ratelimit.Limiter, n int64) bool {
+	if c.proxied {
+		return l.AddProxied(c.remoteIP, time.Now(), n)
+	}
+	return l.Add(c.remoteIP, time.Now(), n)
+}
+
+// limitCanAdd returns whether n can be added for the client's IP to limiter l, see limitAdd.
+func (c *conn) limitCanAdd(l *ratelimit.Limiter, n int64) bool {
+	if c.proxied {
+		return l.CanAddProxied(c.remoteIP, time.Now(), n)
+	}
+	return l.CanAdd(c.remoteIP, time.Now(), n)
+}
+
+// remoteAddr returns the address of the client for logging, with the address of
+// the proxy it came through, if any.
+func (c *conn) remoteAddr() string {
+	if c.proxied {
+		return fmt.Sprintf("%s (via proxy %s)", c.remoteIP, c.conn.RemoteAddr())
+	}
+	return c.conn.RemoteAddr().String()
 }

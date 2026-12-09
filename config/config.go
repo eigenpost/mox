@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -74,7 +75,10 @@ type Static struct {
 	OutgoingTLSReportsForAllSuccess bool  `sconf:"optional" sconf-doc:"Also send TLS reports if there were no SMTP STARTTLS connection failures. By default, reports are only sent when at least one failure occurred. If a report is sent, it does always include the successful connection counts as well."`
 	QuotaMessageSize                int64 `sconf:"optional" sconf-doc:"Default maximum total message size in bytes for each individual account, only applicable if greater than zero. Can be overridden per account. Attempting to add new messages to an account beyond its maximum total size will result in an error. Useful to prevent a single account from filling storage. The quota only applies to the email message files, not to any file system overhead and also not the message index database file (account for approximately 15% overhead)."`
 
-	LoopbackUnlimited bool `sconf:"optional" sconf-doc:"Exempt connections from loopback addresses (127.0.0.0/8 and ::1) from the per-IP limits on connections, connection rate and failed authentication attempts. For a webmail or other trusted service on the same machine that connects for many users at once and limits sign-in attempts per client itself: without this, the failed sign-ins of all its users add up on one loopback IP, and once over the limit every connection from it is refused, locking all its users out."`
+	LoopbackUnlimited bool `sconf:"optional" sconf-doc:"Exempt connections from loopback addresses (127.0.0.0/8 and ::1) from the per-IP limits on connections, connection rate and failed authentication attempts. For a webmail or other trusted service on the same machine that connects for many users at once and limits sign-in attempts per client itself: without this, the failed sign-ins of all its users add up on one loopback IP, and once over the limit every connection from it is refused, locking all its users out. A client address passed on by a trusted proxy (see TrustedProxies) is never exempt, even when it is a loopback address."`
+
+	TrustedProxies       []string       `sconf:"optional" sconf-doc:"IP addresses and networks (CIDR, e.g. 127.0.0.1 or 10.0.0.0/8) of proxies that connect on behalf of clients, such as a webmail on the same machine. Connections from these addresses to IMAP, IMAPS, Submission, Submissions and ManageSieve must start with a PROXY protocol version 2 header (binary, TCP over IPv4 or IPv6), which gives the client address used for logging, login history, rate limits and blocking after failed authentication attempts. A connection without a valid header is closed. A header with the LOCAL command keeps the proxy's own address. SMTP delivery on port 25 never reads a header. CalDAV believes the first address in the X-Forwarded-For HTTP header of requests from these addresses."`
+	TrustedProxyPrefixes []netip.Prefix `sconf:"-" json:"-"` // Parsed form of TrustedProxies.
 
 	// All IPs that were explicitly listened on for external SMTP. Only set when there
 	// are no unspecified external SMTP listeners and there is at most one for IPv4 and

@@ -43,10 +43,26 @@ func (l *Limiter) CanAdd(ip net.IP, tm time.Time, n int64) bool {
 	return l.checkAdd(false, ip, tm, n)
 }
 
+// AddProxied is like Add, for an IP that a trusted proxy passed on as the
+// client's. It is never exempted by ExemptLoopback, also not when loopback: only
+// the proxy itself is trusted, not what it says about its clients.
+func (l *Limiter) AddProxied(ip net.IP, tm time.Time, n int64) bool {
+	return l.check(true, ip, tm, n)
+}
+
+// CanAddProxied is like CanAdd, for an IP passed on by a trusted proxy, see AddProxied.
+func (l *Limiter) CanAddProxied(ip net.IP, tm time.Time, n int64) bool {
+	return l.check(false, ip, tm, n)
+}
+
 func (l *Limiter) checkAdd(add bool, ip net.IP, tm time.Time, n int64) bool {
 	if ExemptLoopback && ip.IsLoopback() {
 		return true
 	}
+	return l.check(add, ip, tm, n)
+}
+
+func (l *Limiter) check(add bool, ip net.IP, tm time.Time, n int64) bool {
 
 	l.Lock()
 	defer l.Unlock()

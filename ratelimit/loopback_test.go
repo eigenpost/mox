@@ -39,3 +39,22 @@ func TestExemptLoopback(t *testing.T) {
 		t.Fatalf("non-loopback ip not limited while loopback is exempted")
 	}
 }
+
+func TestProxiedNotExempt(t *testing.T) {
+	defer func() { ExemptLoopback = false }()
+	ExemptLoopback = true
+
+	tm := time.Now()
+	l := &Limiter{WindowLimits: []WindowLimit{{Window: time.Minute, Limits: [3]int64{1, 1, 1}}}}
+	ip := net.ParseIP("127.0.0.1")
+	if !l.CanAddProxied(ip, tm, 1) || !l.AddProxied(ip, tm, 1) {
+		t.Fatalf("proxied loopback ip limited on first attempt")
+	}
+	if l.CanAddProxied(ip, tm, 1) || l.AddProxied(ip, tm, 1) {
+		t.Fatalf("proxied loopback ip exempted")
+	}
+	// The proxy's own connections stay exempt.
+	if !l.Add(ip, tm, 1) {
+		t.Fatalf("loopback ip not exempted")
+	}
+}

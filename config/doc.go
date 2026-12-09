@@ -812,8 +812,23 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	# webmail or other trusted service on the same machine that connects for many
 	# users at once and limits sign-in attempts per client itself: without this, the
 	# failed sign-ins of all its users add up on one loopback IP, and once over the
-	# limit every connection from it is refused, locking all its users out. (optional)
+	# limit every connection from it is refused, locking all its users out. A client
+	# address passed on by a trusted proxy (see TrustedProxies) is never exempt, even
+	# when it is a loopback address. (optional)
 	LoopbackUnlimited: false
+
+	# IP addresses and networks (CIDR, e.g. 127.0.0.1 or 10.0.0.0/8) of proxies that
+	# connect on behalf of clients, such as a webmail on the same machine. Connections
+	# from these addresses to IMAP, IMAPS, Submission, Submissions and ManageSieve
+	# must start with a PROXY protocol version 2 header (binary, TCP over IPv4 or
+	# IPv6), which gives the client address used for logging, login history, rate
+	# limits and blocking after failed authentication attempts. A connection without a
+	# valid header is closed. A header with the LOCAL command keeps the proxy's own
+	# address. SMTP delivery on port 25 never reads a header. CalDAV believes the
+	# first address in the X-Forwarded-For HTTP header of requests from these
+	# addresses. (optional)
+	TrustedProxies:
+		-
 
 # domains.conf
 

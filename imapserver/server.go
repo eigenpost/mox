@@ -205,7 +205,8 @@ type conn struct {
 	slow              bool               // If set, reads are done with a 1 second sleep, and writes are done 1 byte at a time, to keep spammers busy.
 	lastlog           time.Time          // For printing time since previous log line.
 	baseTLSConfig     *tls.Config        // Base TLS config to use for handshake.
-	remoteIP          net.IP
+	remoteIP          net.IP             // Of the client, from a PROXY header if the peer is a trusted proxy.
+	proxied           bool               // Whether remoteIP came from a PROXY header.
 	noRequireSTARTTLS bool
 	cmd               string // Currently executing, for deciding to xapplyChanges and logging.
 	cmdMetric         string // Currently executing, for metrics.
@@ -826,8 +827,22 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 		}
 	}
 
+	// A trusted proxy, such as a webmail, tells us which client it connects for in a
+	// PROXY header, before TLS and the greeting. Not for connections that come through
+	// the webserver, which already did TLS, or preauthenticated connections.
+	if !viaHTTPS && preauthAddress == "" {
+		ip, proxied, err := mox.ProxyRemoteIP(nc, remoteIP)
+		if err != nil {
+			c.log.Infox("reading proxy header from trusted proxy, closing connection", err, slog.Any("proxy", nc.RemoteAddr()), slog.String("listener", listenerName))
+			err := nc.Close()
+			c.log.Check(err, "closing connection")
+			return
+		}
+		c.remoteIP, c.proxied = ip, proxied
+	}
+
 	c.log.Info("new connection",
-		slog.Any("remote", c.conn.RemoteAddr()),
+		slog.Any("remote", c.remoteAddr()),
 		slog.Any("local", c.conn.LocalAddr()),
 		slog.Bool("tls", xtls),
 		slog.Bool("viahttps", viaHTTPS),
@@ -878,25 +893,25 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 	default:
 	}
 
-	if !limiterConnectionrate.Add(c.remoteIP, time.Now(), 1) {
+	if !c.limitAdd(limiterConnectionrate, 1) {
 		c.xwritelinef("* BYE connection rate from your ip or network too high, slow down please")
 		return
 	}
 
 	// If remote IP/network resulted in too many authentication failures, refuse to serve.
-	if !mox.LimiterFailedAuth.CanAdd(c.remoteIP, time.Now(), 1) {
+	if !c.limitCanAdd(mox.LimiterFailedAuth, 1) {
 		metrics.AuthenticationRatelimitedInc("imap")
 		c.log.Debug("refusing connection due to many auth failures", slog.Any("remoteip", c.remoteIP))
 		c.xwritelinef("* BYE too many auth failures")
 		return
 	}
 
-	if !limiterConnections.Add(c.remoteIP, time.Now(), 1) {
+	if !c.limitAdd(limiterConnections, 1) {
 		c.log.Debug("refusing connection due to many open connections", slog.Any("remoteip", c.remoteIP))
 		c.xwritelinef("* BYE too many open connections from your ip or network")
 		return
 	}
-	defer limiterConnections.Add(c.remoteIP, time.Now(), -1)
+	defer c.limitAdd(limiterConnections, -1)
 
 	// We register and unregister the original connection, in case it c.conn is
 	// replaced with a TLS connection later on.
@@ -1014,7 +1029,7 @@ func (c *conn) tlsClientAuthVerifyPeerCert(rawCerts [][]byte, verifiedChains [][
 	// If we had too many authentication failures from this IP, don't attempt
 	// authentication. If this is a new incoming connetion, it is closed after the TLS
 	// handshake.
-	if !mox.LimiterFailedAuth.CanAdd(c.remoteIP, time.Now(), 1) {
+	if !c.limitCanAdd(mox.LimiterFailedAuth, 1) {
 		return nil
 	}
 
@@ -1065,7 +1080,7 @@ func (c *conn) tlsClientAuthVerifyPeerCertParsed(cert *x509.Certificate) error {
 		if la.Result == store.AuthSuccess {
 			mox.LimiterFailedAuth.Reset(c.remoteIP, time.Now())
 		} else {
-			mox.LimiterFailedAuth.Add(c.remoteIP, time.Now(), 1)
+			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
 	}()
 
@@ -2601,7 +2616,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		if c.loginAttempt.Result == store.AuthSuccess {
 			mox.LimiterFailedAuth.Reset(c.remoteIP, time.Now())
 		} else if !missingDerivedSecrets {
-			mox.LimiterFailedAuth.Add(c.remoteIP, time.Now(), 1)
+			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
 	}()
 
@@ -2887,7 +2902,7 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 		if c.loginAttempt.Result == store.AuthSuccess {
 			mox.LimiterFailedAuth.Reset(c.remoteIP, time.Now())
 		} else {
-			mox.LimiterFailedAuth.Add(c.remoteIP, time.Now(), 1)
+			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
 	}()
 
@@ -5312,4 +5327,31 @@ func (c *conn) cmdxStore(isUID bool, tag, cmd string, p *parser) {
 	set := compactUIDSet(mnums)
 	// ../rfc/7162:2506
 	c.xwriteresultf("%s OK [MODIFIED %s] conditional store did not modify all", tag, set.String())
+}
+
+// limitAdd adds n for the client's IP to limiter l. An IP passed on by a trusted
+// proxy is never exempt from limits, unlike the loopback IP of a proxy connecting
+// for itself can be.
+func (c *conn) limitAdd(l *ratelimit.Limiter, n int64) bool {
+	if c.proxied {
+		return l.AddProxied(c.remoteIP, time.Now(), n)
+	}
+	return l.Add(c.remoteIP, time.Now(), n)
+}
+
+// limitCanAdd returns whether n can be added for the client's IP to limiter l, see limitAdd.
+func (c *conn) limitCanAdd(l *ratelimit.Limiter, n int64) bool {
+	if c.proxied {
+		return l.CanAddProxied(c.remoteIP, time.Now(), n)
+	}
+	return l.CanAdd(c.remoteIP, time.Now(), n)
+}
+
+// remoteAddr returns the address of the client for logging, with the address of
+// the proxy it came through, if any.
+func (c *conn) remoteAddr() string {
+	if c.proxied {
+		return fmt.Sprintf("%s (via proxy %s)", c.remoteIP, c.conn.RemoteAddr())
+	}
+	return c.conn.RemoteAddr().String()
 }

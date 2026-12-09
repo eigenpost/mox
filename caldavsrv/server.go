@@ -42,7 +42,8 @@ var pkglog = mlog.New("caldav", nil)
 
 // NewServer returns a handler for CalDAV requests below path, which ends with
 // a slash. With forwarded, X-Forwarded-* headers give the client's address for
-// rate limiting failed sign-ins.
+// rate limiting failed sign-ins. Without, X-Forwarded-For is only believed from
+// a trusted proxy, see config.Static.TrustedProxies.
 func NewServer(path string, forwarded bool) http.Handler {
 	return server{path: path, forwarded: forwarded}
 }
@@ -80,7 +81,26 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
 		return
 	}
-	if !mox.LimiterFailedAuth.CanAdd(remoteIP, t0, 1) {
+	// A trusted proxy, such as a webmail, tells us which client it makes the request
+	// for. Without the header, the request is the proxy's own.
+	var proxied bool
+	if !s.forwarded && mox.TrustedProxy(remoteIP) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			ip := net.ParseIP(strings.TrimSpace(strings.Split(xff, ",")[0]))
+			if ip == nil {
+				log.Debug("bad x-forwarded-for from trusted proxy", slog.String("xforwardedfor", xff))
+				http.Error(w, "400 - bad request - bad x-forwarded-for header", http.StatusBadRequest)
+				return
+			}
+			remoteIP, proxied = ip, true
+		}
+	}
+	// A client address passed on by a proxy is never exempt from limits.
+	canAdd, add := mox.LimiterFailedAuth.CanAdd, mox.LimiterFailedAuth.Add
+	if proxied {
+		canAdd, add = mox.LimiterFailedAuth.CanAddProxied, mox.LimiterFailedAuth.AddProxied
+	}
+	if !canAdd(remoteIP, t0, 1) {
 		metrics.AuthenticationRatelimitedInc("caldav")
 		log.Debug("refusing connection due to many auth failures", slog.Any("remoteip", remoteIP))
 		http.Error(w, "429 - too many auth attempts", http.StatusTooManyRequests)
@@ -89,6 +109,9 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	la := loginAttempt(r)
 	la.LoginAddress = email
+	if proxied {
+		la.RemoteIP = remoteIP.String()
+	}
 	defer func() {
 		store.LoginAttemptAdd(context.Background(), log, la)
 	}()
@@ -96,7 +119,7 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	acc, accName, err := store.OpenEmailAuth(log, email, password, true)
 	la.AccountName = accName
 	if err != nil {
-		mox.LimiterFailedAuth.Add(remoteIP, t0, 1)
+		add(remoteIP, t0, 1)
 		if errors.Is(err, mox.ErrDomainNotFound) || errors.Is(err, mox.ErrAddressNotFound) || errors.Is(err, store.ErrUnknownCredentials) || errors.Is(err, store.ErrLoginDisabled) {
 			la.Result = store.AuthBadCredentials
 			msg := "use http basic auth with email address as username"
