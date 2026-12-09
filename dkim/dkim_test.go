@@ -1,3 +1,7 @@
+// The tests sign with a 512-bit RSA key to stay fast; Go refuses keys under 1024
+// bits by default since the module's Go version moved past 1.24.
+//go:debug rsa1024min=0
+
 package dkim
 
 import (

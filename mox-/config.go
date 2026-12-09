@@ -1274,7 +1274,7 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 	c.ClientSettingDomains = map[dns.Domain]struct{}{}
 	for d, domain := range c.Domains {
 		addDomainErrorf := func(format string, args ...any) {
-			addErrorf(fmt.Sprintf("domain %v: %s", d, fmt.Sprintf(format, args...)))
+			addErrorf("%s", fmt.Sprintf("domain %v: %s", d, fmt.Sprintf(format, args...)))
 		}
 
 		dnsdomain, err := dns.ParseDomain(d)

@@ -165,6 +165,9 @@ func TestTokenSessionEnded(t *testing.T) {
 	tcheck(t, store.IdentitySessionEnd(ctxbg, pkglog, "webmail", sid), "end session")
 	tc.readuntagged(imapclient.UntaggedBye{Text: "session ended"})
 	tc.waitDone()
+	// The server closed the connection: cleanup mustn't write to it again.
+	tc.client = nil
+	tc.conn.Close()
 }
 
 // Without IDLE, the next read sees the session ended.
@@ -179,4 +182,7 @@ func TestTokenSessionEndedNoIdle(t *testing.T) {
 	tcheck(t, store.IdentitySessionEnd(ctxbg, pkglog, "webmail", sid), "end session")
 	tc.readuntagged(imapclient.UntaggedBye{Text: "session ended"})
 	tc.waitDone()
+	// The server closed the connection: cleanup mustn't write to it again.
+	tc.client = nil
+	tc.conn.Close()
 }
