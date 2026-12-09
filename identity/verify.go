@@ -112,7 +112,7 @@ func (h handler) verify(log mlog.Log, w http.ResponseWriter, r *http.Request, cl
 		var ok bool
 		p, ok = pendingTake(token, "verify", clientID, t.Subject)
 		if !ok {
-			a.la.Result = store.AuthBadCredentials
+			a.la.Result = store.AuthBadFactor
 			writeError(log, w, http.StatusBadRequest, wrongError, "")
 			return
 		}
@@ -122,7 +122,7 @@ func (h handler) verify(log mlog.Log, w http.ResponseWriter, r *http.Request, cl
 		if method == "passkey" {
 			pendingRestore(token, p)
 		}
-		a.la.Result = store.AuthBadCredentials
+		a.la.Result = store.AuthBadFactor
 		log.Infox("identity factor verification failed", err, slog.String("account", t.Subject), slog.String("method", method))
 		writeError(log, w, http.StatusBadRequest, wrongError, "")
 		return

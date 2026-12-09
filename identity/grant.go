@@ -77,7 +77,7 @@ func (a *attempt) finish(log mlog.Log) {
 	switch a.la.Result {
 	case store.AuthSuccess:
 		mox.LimiterFailedAuth.Reset(a.remoteIP, a.now)
-	case store.AuthFactorRequired:
+	case store.AuthFactorAsked:
 	default:
 		a.add(a.remoteIP, a.now, 1)
 	}
@@ -211,7 +211,7 @@ func (h handler) factorRequired(log mlog.Log, w http.ResponseWriter, r *http.Req
 		return
 	}
 	resp.FactorToken = token
-	a.la.Result = store.AuthFactorRequired
+	a.la.Result = store.AuthFactorAsked
 	log.Info("identity sign-in needs second factor", slog.String("account", accName), slog.String("client", clientID))
 	writeJSON(log, w, http.StatusUnauthorized, resp)
 }
@@ -376,7 +376,7 @@ func (h handler) factorGrant(log mlog.Log, w http.ResponseWriter, r *http.Reques
 	err := checkFactor(r.Context(), clientID, p, method, code, assertion, origin)
 	if errors.Is(err, errWrongFactor) {
 		pendingRestore(token, p)
-		a.la.Result = store.AuthBadCredentials
+		a.la.Result = store.AuthBadFactor
 		log.Infox("identity second factor failed", err, slog.String("account", p.account), slog.String("method", method))
 		writeError(log, w, http.StatusBadRequest, "invalid_grant", "factor")
 		return

@@ -97,6 +97,8 @@ const (
 	AuthLoginDisabled     AuthResult = "logindisabled"
 	AuthSystemAccount     AuthResult = "system"         // Password used on a system account, whose apps should use a send key.
 	AuthFactorRequired    AuthResult = "factorrequired" // Main password used on a mail protocol while the account's domain requires a second factor.
+	AuthFactorAsked       AuthResult = "factorasked"    // Right password at the identity service, the second factor asked next; not a failure.
+	AuthBadFactor         AuthResult = "badfactor"      // Wrong authenticator code, recovery code or passkey as the second factor.
 	AuthError             AuthResult = "error"
 	AuthAborted           AuthResult = "aborted"
 )

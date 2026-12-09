@@ -275,6 +275,8 @@ var api;
 		AuthResult["AuthLoginDisabled"] = "logindisabled";
 		AuthResult["AuthSystemAccount"] = "system";
 		AuthResult["AuthFactorRequired"] = "factorrequired";
+		AuthResult["AuthFactorAsked"] = "factorasked";
+		AuthResult["AuthBadFactor"] = "badfactor";
 		AuthResult["AuthError"] = "error";
 		AuthResult["AuthAborted"] = "aborted";
 	})(AuthResult = api.AuthResult || (api.AuthResult = {}));
@@ -407,7 +409,7 @@ var api;
 		"AppPasswordScope": { "Name": "AppPasswordScope", "Docs": "", "Values": [{ "Name": "AppPasswordMail", "Value": "mail", "Docs": "" }, { "Name": "AppPasswordCalendar", "Value": "calendar", "Docs": "" }, { "Name": "AppPasswordBoth", "Value": "both", "Docs": "" }] },
 		"FactorType": { "Name": "FactorType", "Docs": "", "Values": [{ "Name": "FactorTOTP", "Value": "totp", "Docs": "" }, { "Name": "FactorPasskey", "Value": "passkey", "Docs": "" }] },
 		"IP": { "Name": "IP", "Docs": "", "Values": [] },
-		"AuthResult": { "Name": "AuthResult", "Docs": "", "Values": [{ "Name": "AuthSuccess", "Value": "ok", "Docs": "" }, { "Name": "AuthBadUser", "Value": "baduser", "Docs": "" }, { "Name": "AuthBadPassword", "Value": "badpassword", "Docs": "" }, { "Name": "AuthBadCredentials", "Value": "badcreds", "Docs": "" }, { "Name": "AuthBadChannelBinding", "Value": "badchanbind", "Docs": "" }, { "Name": "AuthBadProtocol", "Value": "badprotocol", "Docs": "" }, { "Name": "AuthLoginDisabled", "Value": "logindisabled", "Docs": "" }, { "Name": "AuthSystemAccount", "Value": "system", "Docs": "" }, { "Name": "AuthFactorRequired", "Value": "factorrequired", "Docs": "" }, { "Name": "AuthError", "Value": "error", "Docs": "" }, { "Name": "AuthAborted", "Value": "aborted", "Docs": "" }] },
+		"AuthResult": { "Name": "AuthResult", "Docs": "", "Values": [{ "Name": "AuthSuccess", "Value": "ok", "Docs": "" }, { "Name": "AuthBadUser", "Value": "baduser", "Docs": "" }, { "Name": "AuthBadPassword", "Value": "badpassword", "Docs": "" }, { "Name": "AuthBadCredentials", "Value": "badcreds", "Docs": "" }, { "Name": "AuthBadChannelBinding", "Value": "badchanbind", "Docs": "" }, { "Name": "AuthBadProtocol", "Value": "badprotocol", "Docs": "" }, { "Name": "AuthLoginDisabled", "Value": "logindisabled", "Docs": "" }, { "Name": "AuthSystemAccount", "Value": "system", "Docs": "" }, { "Name": "AuthFactorRequired", "Value": "factorrequired", "Docs": "" }, { "Name": "AuthFactorAsked", "Value": "factorasked", "Docs": "" }, { "Name": "AuthBadFactor", "Value": "badfactor", "Docs": "" }, { "Name": "AuthError", "Value": "error", "Docs": "" }, { "Name": "AuthAborted", "Value": "aborted", "Docs": "" }] },
 	};
 	api.parser = {
 		CheckResult: (v) => api.parse("CheckResult", v),

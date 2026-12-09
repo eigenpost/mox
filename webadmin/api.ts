@@ -1210,6 +1210,8 @@ export enum AuthResult {
 	AuthLoginDisabled = "logindisabled",
 	AuthSystemAccount = "system",  // Password used on a system account, whose apps should use a send key.
 	AuthFactorRequired = "factorrequired",  // Main password used on a mail protocol while the account's domain requires a second factor.
+	AuthFactorAsked = "factorasked",  // Right password at the identity service, the second factor asked next; not a failure.
+	AuthBadFactor = "badfactor",  // Wrong authenticator code, recovery code or passkey as the second factor.
 	AuthError = "error",
 	AuthAborted = "aborted",
 }
@@ -1343,7 +1345,7 @@ export const types: TypenameMap = {
 	"AppPasswordScope": {"Name":"AppPasswordScope","Docs":"","Values":[{"Name":"AppPasswordMail","Value":"mail","Docs":""},{"Name":"AppPasswordCalendar","Value":"calendar","Docs":""},{"Name":"AppPasswordBoth","Value":"both","Docs":""}]},
 	"FactorType": {"Name":"FactorType","Docs":"","Values":[{"Name":"FactorTOTP","Value":"totp","Docs":""},{"Name":"FactorPasskey","Value":"passkey","Docs":""}]},
 	"IP": {"Name":"IP","Docs":"","Values":[]},
-	"AuthResult": {"Name":"AuthResult","Docs":"","Values":[{"Name":"AuthSuccess","Value":"ok","Docs":""},{"Name":"AuthBadUser","Value":"baduser","Docs":""},{"Name":"AuthBadPassword","Value":"badpassword","Docs":""},{"Name":"AuthBadCredentials","Value":"badcreds","Docs":""},{"Name":"AuthBadChannelBinding","Value":"badchanbind","Docs":""},{"Name":"AuthBadProtocol","Value":"badprotocol","Docs":""},{"Name":"AuthLoginDisabled","Value":"logindisabled","Docs":""},{"Name":"AuthSystemAccount","Value":"system","Docs":""},{"Name":"AuthFactorRequired","Value":"factorrequired","Docs":""},{"Name":"AuthError","Value":"error","Docs":""},{"Name":"AuthAborted","Value":"aborted","Docs":""}]},
+	"AuthResult": {"Name":"AuthResult","Docs":"","Values":[{"Name":"AuthSuccess","Value":"ok","Docs":""},{"Name":"AuthBadUser","Value":"baduser","Docs":""},{"Name":"AuthBadPassword","Value":"badpassword","Docs":""},{"Name":"AuthBadCredentials","Value":"badcreds","Docs":""},{"Name":"AuthBadChannelBinding","Value":"badchanbind","Docs":""},{"Name":"AuthBadProtocol","Value":"badprotocol","Docs":""},{"Name":"AuthLoginDisabled","Value":"logindisabled","Docs":""},{"Name":"AuthSystemAccount","Value":"system","Docs":""},{"Name":"AuthFactorRequired","Value":"factorrequired","Docs":""},{"Name":"AuthFactorAsked","Value":"factorasked","Docs":""},{"Name":"AuthBadFactor","Value":"badfactor","Docs":""},{"Name":"AuthError","Value":"error","Docs":""},{"Name":"AuthAborted","Value":"aborted","Docs":""}]},
 }
 
 export const parser = {

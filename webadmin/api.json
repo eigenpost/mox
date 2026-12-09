@@ -8303,6 +8303,16 @@
 					"Docs": "Main password used on a mail protocol while the account's domain requires a second factor."
 				},
 				{
+					"Name": "AuthFactorAsked",
+					"Value": "factorasked",
+					"Docs": "Right password at the identity service, the second factor asked next; not a failure."
+				},
+				{
+					"Name": "AuthBadFactor",
+					"Value": "badfactor",
+					"Docs": "Wrong authenticator code, recovery code or passkey as the second factor."
+				},
+				{
 					"Name": "AuthError",
 					"Value": "error",
 					"Docs": ""

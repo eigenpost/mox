@@ -499,9 +499,9 @@ func TestFactorTOTPFlow(t *testing.T) {
 	las, err := store.LoginAttemptList(ctxbg, "alice", 0)
 	tcheck(t, err, "login attempts")
 	if !slices.ContainsFunc(las, func(la store.LoginAttempt) bool {
-		return la.AuthMech == "totp" && la.Result == store.AuthBadCredentials && la.UserAgent == "Firefox"
+		return la.AuthMech == "totp" && la.Result == store.AuthBadFactor && la.UserAgent == "Firefox"
 	}) || !slices.ContainsFunc(las, func(la store.LoginAttempt) bool {
-		return la.AuthMech == "password" && la.Result == store.AuthFactorRequired
+		return la.AuthMech == "password" && la.Result == store.AuthFactorAsked
 	}) {
 		t.Fatalf("login attempts %v", las)
 	}
@@ -1122,7 +1122,7 @@ func TestFactorVerify(t *testing.T) {
 		las, err := store.LoginAttemptList(ctxbg, "alice", 0)
 		tcheck(t, err, "login attempts")
 		if slices.ContainsFunc(las, func(la store.LoginAttempt) bool {
-			return la.Protocol == "identity" && la.AuthMech == "passkey" && la.Result == store.AuthBadCredentials
+			return la.Protocol == "identity" && la.AuthMech == "passkey" && la.Result == store.AuthBadFactor
 		}) && slices.ContainsFunc(las, func(la store.LoginAttempt) bool {
 			return la.Protocol == "identity" && la.AuthMech == "recovery" && la.Result == store.AuthSuccess
 		}) {
