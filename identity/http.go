@@ -62,7 +62,7 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.revoke(log, w, r)
-	case "factors/list", "factors/totp/begin", "factors/totp/finish", "factors/passkey/begin", "factors/passkey/finish", "factors/remove", "factors/recovery", "factors/import":
+	case "factors/list", "factors/totp/begin", "factors/totp/finish", "factors/passkey/begin", "factors/passkey/finish", "factors/remove", "factors/recovery", "factors/import", "factors/verify/begin", "factors/verify":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			http.Error(w, "405 - method not allowed", http.StatusMethodNotAllowed)

@@ -9,13 +9,14 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
-// Short-lived state between two requests of a sign-in or a factor enrollment:
-// the factor_token after a correct password, the passkey_token of a passkey
-// sign-in, the enroll_token of a new factor. It is kept in memory: it lives for
+// Short-lived state between two requests of a sign-in, a factor enrollment or a
+// passkey check: the factor_token after a correct password, the passkey_token of
+// a passkey sign-in, the enroll_token of a new factor, the verify_token of a
+// passkey check of a signed-in person. It is kept in memory: it lives for
 // minutes, is used once, and after a restart the person just starts again, so
 // writing it to the database would only cost a write per sign-in.
 type pending struct {
-	kind     string // "factor", "passkey" or "enroll".
+	kind     string // "factor", "passkey", "enroll" or "verify".
 	clientID string
 	account  string // Empty for "passkey": the credential names the account.
 	expires  time.Time
@@ -40,7 +41,7 @@ const (
 	passkeyTokenLifetime = 5 * time.Minute
 	enrollTokenLifetime  = 10 * time.Minute
 
-	// A factor_token or enroll_token ends at this many wrong codes, after which the
+	// A factor_token, enroll_token or verify_token ends at this many wrong codes, after which the
 	// person starts again (with the password for a sign-in). The visitor's limits on
 	// failed sign-ins apply as well.
 	maxWrongCodes = 5

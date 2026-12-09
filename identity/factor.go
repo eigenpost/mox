@@ -90,7 +90,8 @@ func totpIssuer(email string) string {
 }
 
 // factors serves the person's own second factors: op is list, totp/begin,
-// totp/finish, passkey/begin, passkey/finish, remove, recovery or import. Tokens
+// totp/finish, passkey/begin, passkey/finish, remove, recovery, import,
+// verify/begin or verify. Tokens
 // for setting up a factor work here, they are made for it.
 func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, op string) {
 	clientID, t, ok := h.personToken(log, w, r)
@@ -338,6 +339,12 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 		log.Info("second factor imported", slog.String("account", accName), slog.Int64("id", f.ID), slog.Int("recoverycodes", len(hashes)))
 		alert("Second factor added", fmt.Sprintf("%s named %q was added to your account.", factorTypeText(f.Type), f.Name))
 		writeJSON(log, w, http.StatusCreated, factorToJSON(f.Info()))
+
+	case "verify/begin":
+		h.verifyBegin(log, w, r, clientID, t)
+
+	case "verify":
+		h.verify(log, w, r, clientID, t)
 
 	default:
 		http.NotFound(w, r)

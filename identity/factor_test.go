@@ -882,3 +882,157 @@ func TestRequiredDomain(t *testing.T) {
 	expectAlert(t, "bob", "Your password was changed")
 
 }
+
+// The signed-in person proves holding a factor now, with a code or a passkey,
+// for an app's re-verification before a sensitive change.
+func TestFactorVerify(t *testing.T) {
+	defer setup(t)()
+	setOrigins(testOrigin)
+	c := newTClient(t)
+	t0 := time.Now().Truncate(30 * time.Second)
+	TimeNow = func() time.Time { return t0 }
+	step := t0.Unix() / 30
+
+	_, access, _, err := NewSession(ctxbg, "webmail", "alice", "alice@example.org", "", "")
+	tcheck(t, err, "session")
+	verify := func(kv ...string) tresponse {
+		return c.post("/identity/factors/verify", append([]string{"access_token", access}, kv...)...)
+	}
+	begin := func() tresponse {
+		r := c.post("/identity/factors/verify/begin", "access_token", access, "rp_id", "example.org", "origin", testOrigin)
+		expectStatus(t, r, http.StatusOK)
+		return r
+	}
+
+	// Without a factor, a code is just wrong, and there is no passkey to ask for.
+	expectErr(t, verify("code", "123456"), http.StatusBadRequest, "invalid_code", "")
+	expectErr(t, c.post("/identity/factors/verify/begin", "access_token", access, "rp_id", "example.org", "origin", testOrigin), http.StatusConflict, "no_passkey", "")
+	// A setup token is allowed, its account has no factor yet.
+	setSecondFactor(t, "required")
+	_, setupAccess, _, err := NewSession(ctxbg, "webmail", "alice", "alice@example.org", "", "")
+	tcheck(t, err, "setup session")
+	if claims, err := verifyToken(setupAccess); err != nil || !claims.Setup {
+		t.Fatalf("not a setup token: %v %#v", err, claims)
+	}
+	expectErr(t, c.post("/identity/factors/verify", "access_token", setupAccess, "code", "123456"), http.StatusBadRequest, "invalid_code", "")
+	setSecondFactor(t, "")
+
+	// Bad requests: nothing, or a code and a passkey both, or no access token.
+	expectErr(t, verify(), http.StatusBadRequest, "invalid_request", "")
+	expectErr(t, verify("code", "123456", "verify_token", "x", "assertion", "{}", "origin", testOrigin), http.StatusBadRequest, "invalid_request", "")
+	expectErr(t, verify("verify_token", "x", "assertion", "{}"), http.StatusBadRequest, "invalid_request", "")
+	expectErr(t, c.post("/identity/factors/verify", "code", "123456"), http.StatusUnauthorized, "invalid_token", "")
+
+	// Authenticator app: the enrollment's step can't be used again, the next step
+	// can, once.
+	secret, r := enrollTOTP(t, c, access, "Phone")
+	codes, _ := r.body["recovery_codes"].([]any)
+	expectErr(t, verify("code", totpCode(secret, step)), http.StatusBadRequest, "invalid_code", "")
+	expectErr(t, verify("code", totpCode(secret, step+3)), http.StatusBadRequest, "invalid_code", "")
+	expectStatus(t, verify("code", totpCode(secret, step+1)), http.StatusNoContent)
+	expectErr(t, verify("code", totpCode(secret, step+1)), http.StatusBadRequest, "invalid_code", "")
+	// Its last use is updated.
+	r = c.post("/identity/factors/list", "access_token", access)
+	if l, _ := r.body["factors"].([]any); len(l) != 1 || l[0].(map[string]any)["lastUsed"] == nil {
+		t.Fatalf("list %v", r.body)
+	}
+
+	// A recovery code is used up.
+	if len(codes) != 10 {
+		t.Fatalf("recovery codes %v", codes)
+	}
+	code := codes[0].(string)
+	expectStatus(t, verify("code", strings.ToLower(code)), http.StatusNoContent)
+	expectErr(t, verify("code", code), http.StatusBadRequest, "invalid_code", "")
+	if n, err := store.RecoveryCodesLeft(ctxbg, "alice"); err != nil || n != 9 {
+		t.Fatalf("recovery codes left %d %v", n, err)
+	}
+
+	// Passkey.
+	mox.LimitersInit()
+	ak := newAuthenticator(t)
+	r = c.post("/identity/factors/passkey/begin", "access_token", access, "rp_id", "example.org", "origin", testOrigin)
+	expectStatus(t, c.post("/identity/factors/passkey/finish", "access_token", access, "enroll_token", r.str("enroll_token"), "credential", ak.create(r.body["options"], testOrigin), "origin", testOrigin, "name", "Laptop"), http.StatusCreated)
+	expectErr(t, c.post("/identity/factors/verify/begin", "access_token", access, "rp_id", "other.org", "origin", testOrigin), http.StatusBadRequest, "invalid_request", "")
+	passkey := func(r tresponse, assertion, origin string) tresponse {
+		return verify("verify_token", r.str("verify_token"), "assertion", assertion, "origin", origin)
+	}
+	r = begin()
+	if allow, _ := options(t, r.body["options"])["allowCredentials"].([]any); len(allow) != 1 {
+		t.Fatalf("verify options %v", r.body["options"])
+	}
+	ak.count = 1
+	expectStatus(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusNoContent)
+	// Used once.
+	ak.count = 2
+	expectErr(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	// A sign count that doesn't increase, another key, another origin, sent with
+	// another origin, no user verification: wrong, the token survives.
+	r = begin()
+	ak.count = 1
+	expectErr(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	ak.count = 3
+	otherKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	expectErr(t, passkey(r, ak.get(r.body["options"], testOrigin, otherKey), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	expectErr(t, passkey(r, ak.get(r.body["options"], "https://evil.example.org", nil), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	ak.noUV = true
+	expectErr(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	ak.noUV = false
+	expectStatus(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusNoContent)
+
+	// The fifth wrong try ends the token.
+	mox.LimitersInit()
+	r = begin()
+	ak.count = 4
+	for range 5 {
+		expectErr(t, passkey(r, ak.get(r.body["options"], testOrigin, otherKey), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	}
+	expectErr(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+
+	// Expired after 5 minutes.
+	r = begin()
+	TimeNow = func() time.Time { return t0.Add(5*time.Minute + time.Second) }
+	expectErr(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	TimeNow = func() time.Time { return t0 }
+
+	// Bound to its account and its client.
+	r = begin()
+	_, bobAccess, _, err := NewSession(ctxbg, "webmail", "bob", "bob@example.org", "", "")
+	tcheck(t, err, "bob session")
+	expectErr(t, c.post("/identity/factors/verify", "access_token", bobAccess, "verify_token", r.str("verify_token"), "assertion", ak.get(r.body["options"], testOrigin, nil), "origin", testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	_, otherAccess, _, err := NewSession(ctxbg, "other", "alice", "alice@example.org", "", "")
+	tcheck(t, err, "other session")
+	expectErr(t, c.postAs("other", otherSecret, "/identity/factors/verify", "access_token", otherAccess, "verify_token", r.str("verify_token"), "assertion", ak.get(r.body["options"], testOrigin, nil), "origin", testOrigin), http.StatusBadRequest, "invalid_credential", "")
+	// Still good for its own account and client.
+	expectStatus(t, passkey(r, ak.get(r.body["options"], testOrigin, nil), testOrigin), http.StatusNoContent)
+	f, err := store.FactorByCredentialID(ctxbg, b64u(ak.credID))
+	tcheck(t, err, "passkey")
+	if f.SignCount != 4 || f.LastUsed.IsZero() {
+		t.Fatalf("stored passkey %#v", f)
+	}
+
+	// Wrong codes count in the visitor's limits like wrong sign-ins, and are
+	// recorded.
+	mox.LimitersInit()
+	var limited bool
+	for i := 0; i < 30 && !limited; i++ {
+		limited = verify("code", totpCode(secret, step+5)).status == http.StatusTooManyRequests
+	}
+	if !limited {
+		t.Fatalf("wrong codes never hit the limit")
+	}
+	for i := 0; ; i++ {
+		las, err := store.LoginAttemptList(ctxbg, "alice", 0)
+		tcheck(t, err, "login attempts")
+		if slices.ContainsFunc(las, func(la store.LoginAttempt) bool {
+			return la.Protocol == "identity" && la.AuthMech == "passkey" && la.Result == store.AuthBadCredentials
+		}) && slices.ContainsFunc(las, func(la store.LoginAttempt) bool {
+			return la.Protocol == "identity" && la.AuthMech == "recovery" && la.Result == store.AuthSuccess
+		}) {
+			break
+		} else if i == 100 {
+			t.Fatalf("verification attempts not recorded: %v", las)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
