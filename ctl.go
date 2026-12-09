@@ -1164,6 +1164,19 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		xctl.xwriteok()
 		xctl.xwrite(key)
 
+	case "identityclientrm":
+		/* protocol:
+		> "identityclientrm"
+		> client id
+		< "ok" or error
+		< number of sessions ended
+		*/
+		id := xctl.xread()
+		n, err := store.IdentitySessionsEndClient(ctx, log, id)
+		xctl.xcheck(err, "ending sessions of identity client")
+		xctl.xwriteok()
+		xctl.xwrite(fmt.Sprint(n))
+
 	case "sendkeylist":
 		/* protocol:
 		> "sendkeylist"

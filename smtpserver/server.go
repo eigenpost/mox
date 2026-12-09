@@ -28,6 +28,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -45,6 +46,7 @@ import (
 	"github.com/mjl-/mox/dmarcrpt"
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/dsn"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/iprev"
 	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/metrics"
@@ -374,6 +376,12 @@ type conn struct {
 	smtputf8             bool      // todo future: we should keep track of this per recipient. perhaps only a specific recipient requires smtputf8, e.g. due to a utf8 localpart.
 	msgsmtputf8          bool      // Is SMTPUTF8 required for the received message. Default to the same value as `smtputf8`, but is re-evaluated after the whole message (envelope and data) is received.
 	recipients           []recipient
+
+	// For connections signed in with an identity access token: set by another
+	// goroutine when the token's session ends, after which reads fail and the
+	// connection closes.
+	sessionEnded     atomic.Bool
+	stopSessionWatch func()
 }
 
 type rcptAccount struct {
@@ -767,9 +775,17 @@ func (c *conn) Read(buf []byte) (int, error) {
 	if err := c.conn.SetDeadline(c.earliestDeadline(30 * time.Second)); err != nil {
 		c.log.Errorx("setting deadline for read", err)
 	}
+	// Checked after setting the deadline: the session watcher sets the flag before
+	// it moves the deadline to now, so either we see the flag, or the read stops.
+	if c.sessionEnded.Load() {
+		panic(fmt.Errorf("identity session ended (%w)", errIO))
+	}
 
 	n, err := c.conn.Read(buf)
 	if err != nil {
+		if c.sessionEnded.Load() {
+			panic(fmt.Errorf("identity session ended (%w)", errIO))
+		}
 		panic(fmt.Errorf("read: %s (%w)", err, errIO))
 	}
 	return n, err
@@ -949,6 +965,9 @@ func serve(listenerName string, cid int64, hostname dns.Domain, tlsConfig *tls.C
 		slog.String("listener", listenerName))
 
 	defer func() {
+		if c.stopSessionWatch != nil {
+			c.stopSessionWatch()
+		}
 		err := c.origConn.Close() // Close actual TCP socket, regardless of TLS on top.
 		c.log.Check(err, "closing tcp connection")
 		c.conn.Close() // If TLS, will try to write alert notification to already closed socket, returning error quickly.
@@ -1228,6 +1247,10 @@ func (c *conn) cmdHello(p *parser, ehlo bool) {
 		if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
 			mechs = "EXTERNAL " + mechs
 		}
+		// Only with TLS: the token signs in like a password.
+		if c.tls && identity.Enabled() {
+			mechs += " OAUTHBEARER XOAUTH2"
+		}
 		c.xbwritelinef("250-AUTH %s", mechs)
 		// ../rfc/4865:127
 		t := time.Now().Add(queue.FutureReleaseIntervalMax).UTC() // ../rfc/4865:98
@@ -1405,7 +1428,8 @@ func (c *conn) cmdAuth(p *parser) {
 	// check that the account is the same.
 	var account *store.Account
 	var username string
-	var viaSendKey bool // Then a System account may sign in.
+	var viaSendKey bool  // Then a System account may sign in.
+	var sessionID string // For a sign-in with an identity access token.
 	defer func() {
 		if account != nil {
 			err := account.Close()
@@ -1622,6 +1646,58 @@ func (c *conn) cmdAuth(p *parser) {
 		account, la.AccountName, _, err = store.OpenEmail(c.log, username, false)
 		xcheckf(err, "looking up username from tls client authentication")
 
+	case "OAUTHBEARER", "XOAUTH2":
+		la.AuthMech = strings.ToLower(mech)
+		oauthbearer := la.AuthMech == "oauthbearer"
+
+		if !identity.Enabled() {
+			xsmtpUserErrorf(smtp.C504ParamNotImpl, smtp.SeProto5BadParams4, "mechanism %s not supported", mech)
+		}
+		if !c.tls {
+			// ../rfc/4954:630
+			xsmtpUserErrorf(smtp.C538EncReqForAuth, smtp.SePol7EncReqForAuth11, "authentication requires tls")
+		}
+
+		// The token is a secret, hide it.
+		defer c.xtrace(mlog.LevelTraceauth)()
+		buf := xreadInitial("")
+		c.xtrace(mlog.LevelTrace) // Restore.
+		var token string
+		var err error
+		if oauthbearer {
+			username, token, err = identity.ParseOAuthBearer(buf)
+		} else {
+			username, token, err = identity.ParseXOAUTH2(buf)
+		}
+		if err != nil {
+			la.Result = store.AuthBadProtocol
+			xsmtpUserErrorf(smtp.C501BadParamSyntax, smtp.SeProto5BadParams4, "%s", err)
+		}
+		username = norm.NFC.String(username)
+		la.LoginAddress = username
+
+		var tok identity.Token
+		account, tok, err = identity.OpenAccount(context.TODO(), c.log, username, token)
+		la.UserAgent = tok.ClientName
+		if err != nil {
+			if errors.Is(err, identity.ErrInvalidToken) {
+				la.Result = store.AuthBadCredentials
+				c.log.Infox("authentication with token failed", err, slog.String("username", username), slog.Any("remote", c.remoteIP))
+				if oauthbearer {
+					// The error goes in a challenge, and the client answers with a dummy
+					// response before we can fail the command.
+					c.xwritelinef("%d %s", smtp.C334ContinueAuth, base64.StdEncoding.EncodeToString([]byte(identity.OAuthBearerError)))
+					c.xreadline()
+				}
+				xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad credentials")
+			}
+			xcheckf(err, "verifying token")
+		}
+		if username == "" {
+			username = tok.Email
+		}
+		sessionID = tok.SessionID
+
 	default:
 		la.AuthMech = "(unrecognized)"
 		// ../rfc/4954:176
@@ -1668,6 +1744,15 @@ func (c *conn) cmdAuth(p *parser) {
 	c.authSASL = true
 	c.authFailed = 0
 	c.setSlow(false)
+	if sessionID != "" {
+		conn := c.conn
+		log := c.logbg()
+		c.stopSessionWatch = identity.WatchSession(log, sessionID, func() {
+			c.sessionEnded.Store(true)
+			err := conn.SetDeadline(time.Now())
+			log.Check(err, "setting deadline to stop connection of ended session")
+		})
+	}
 	// ../rfc/4954:276
 	c.xwritecodeline(smtp.C235AuthSuccess, smtp.SePol7Other0, "nice", nil)
 }

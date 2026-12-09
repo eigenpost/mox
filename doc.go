@@ -72,6 +72,8 @@ any parameters. Followed by the help and usage information for each command.
 	mox config sendkey add account name
 	mox config sendkey list account
 	mox config sendkey rm account id
+	mox config identity client add id name
+	mox config identity client rm id
 	mox config address add address account
 	mox config address rm address
 	mox config domain add [-disabled] domain account [localpart]
@@ -1045,6 +1047,32 @@ Remove a send key of an account. It stops working at once.
 The id is listed by "mox config sendkey list".
 
 	usage: mox config sendkey rm account id
+
+# mox config identity client add
+
+Make a client for the identity service and print its secret.
+
+An app configured as client of the identity service trades an account's
+password for tokens, and signs in with those tokens on IMAP, submission,
+ManageSieve and CalDAV. The id is 1 to 64 characters a-z, 0-9 and '-', the name
+shows in the login history.
+
+The secret is printed once and can't be shown again. Only its bcrypt hash goes
+in mox.conf. mox never rewrites mox.conf, so the client is printed for you to
+add to its Identity section, followed by a restart of mox.
+
+	usage: mox config identity client add id name
+
+# mox config identity client rm
+
+End all sessions of an identity service client.
+
+The client's tokens stop working at once, and connections signed in with them
+are closed within a minute. mox never rewrites mox.conf: remove the client from
+the Identity section of mox.conf yourself and restart mox, or the app can sign
+in again. Sessions of clients not in mox.conf also end when mox starts.
+
+	usage: mox config identity client rm id
 
 # mox config address add
 

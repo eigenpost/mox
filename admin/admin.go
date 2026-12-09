@@ -773,6 +773,12 @@ func AccountRemove(ctx context.Context, account string) (rerr error) {
 	}
 
 	log.Info("account marked for removal", slog.String("account", account))
+
+	// Apps signed in to the account through the identity service must stop at once,
+	// also on open connections.
+	if _, err := store.IdentitySessionsEndAccount(context.Background(), log, account); err != nil {
+		return fmt.Errorf("account removed, but ending its identity sessions failed: %v", err)
+	}
 	return nil
 }
 

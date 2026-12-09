@@ -80,6 +80,8 @@ type Static struct {
 	TrustedProxies       []string       `sconf:"optional" sconf-doc:"IP addresses and networks (CIDR, e.g. 127.0.0.1 or 10.0.0.0/8) of proxies that connect on behalf of clients, such as a webmail on the same machine. Connections from these addresses to IMAP, IMAPS, Submission, Submissions and ManageSieve must start with a PROXY protocol version 2 header (binary, TCP over IPv4 or IPv6), which gives the client address used for logging, login history, rate limits and blocking after failed authentication attempts. A connection without a valid header is closed. A header with the LOCAL command keeps the proxy's own address. SMTP delivery on port 25 never reads a header. CalDAV believes the first address in the X-Forwarded-For HTTP header of requests from these addresses."`
 	TrustedProxyPrefixes []netip.Prefix `sconf:"-" json:"-"` // Parsed form of TrustedProxies.
 
+	Identity *Identity `sconf:"optional" sconf-doc:"Identity service: lets the listed apps trade an account's password for tokens, and sign in with those tokens instead of the password. Endpoints are served under /identity/ on every listener with AdminHTTP or AdminHTTPS: token (password and refresh_token grants), revoke and keys. Access tokens are signed with an Ed25519 key kept in the data directory as identity.key, and are accepted with SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve once TLS is active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP delivery or the account and admin web pages. If absent, there are no endpoints and no token sign-in."`
+
 	// All IPs that were explicitly listened on for external SMTP. Only set when there
 	// are no unspecified external SMTP listeners and there is at most one for IPv4 and
 	// at most one for IPv6. Used for setting the local address when making outgoing
@@ -92,6 +94,17 @@ type Static struct {
 	// To switch to after initialization as root.
 	UID uint32 `sconf:"-" json:"-"`
 	GID uint32 `sconf:"-" json:"-"`
+}
+
+// Identity configures the identity service, see Static.Identity.
+type Identity struct {
+	Clients map[string]IdentityClient `sconf:"optional" sconf-doc:"Apps that may trade a password for tokens, keyed by client id: 1 to 64 characters a-z, 0-9 and '-'. Add one with 'mox config identity client add', which prints the secret once. After removing a client, its sessions end at the next start, or at once with 'mox config identity client rm'."`
+}
+
+// IdentityClient is an app that may use the identity service.
+type IdentityClient struct {
+	Name       string `sconf-doc:"Name of the app, shown as the client of its sign-ins in the login history."`
+	SecretHash string `sconf-doc:"Bcrypt hash of the client secret, which the app sends with HTTP basic authentication to the token and revoke endpoints."`
 }
 
 // InitialMailboxes are mailboxes created for a new account.

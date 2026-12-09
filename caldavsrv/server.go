@@ -31,6 +31,7 @@ import (
 	"github.com/emersion/go-webdav/caldav"
 	"github.com/mjl-/bstore"
 
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/metrics"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -67,12 +68,21 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	log := pkglog.WithContext(ctx)
 
 	email, password, ok := r.BasicAuth()
+	// Apps signed in through the identity service send an access token instead.
+	var token string
+	if !ok && identity.Enabled() {
+		if scheme, t, found := strings.Cut(r.Header.Get("Authorization"), " "); found && strings.EqualFold(scheme, "Bearer") && t != "" {
+			token, ok = strings.TrimSpace(t), true
+		}
+	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Basic realm="caldav"`)
 		http.Error(w, "401 - unauthorized - use http basic auth with email address as username", http.StatusUnauthorized)
 		return
 	}
-	log = log.With(slog.String("username", email))
+	if token == "" {
+		log = log.With(slog.String("username", email))
+	}
 
 	t0 := time.Now()
 	remoteIP := webauth.RemoteIP(log, s.forwarded, r)
@@ -116,6 +126,40 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		store.LoginAttemptAdd(context.Background(), log, la)
 	}()
 
+	if token != "" {
+		la.AuthMech = "bearer"
+		acc, tok, err := identity.OpenAccount(ctx, log, "", token)
+		la.LoginAddress = tok.Email
+		la.AccountName = tok.Subject
+		if tok.ClientName != "" {
+			la.UserAgent = tok.ClientName
+		}
+		if err == nil {
+			conf, _ := acc.Conf()
+			if err = store.LoginRefused(conf); err != nil {
+				la.Result = store.LoginRefusedResult(err)
+				xerr := acc.Close()
+				log.Check(xerr, "closing account")
+			}
+		} else if errors.Is(err, identity.ErrInvalidToken) {
+			la.Result = store.AuthBadCredentials
+		}
+		if err != nil {
+			add(remoteIP, t0, 1)
+			if la.Result != store.AuthError {
+				log.Infox("caldav sign-in with token refused", err)
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+				http.Error(w, "401 - unauthorized - invalid token", http.StatusUnauthorized)
+				return
+			}
+			log.Errorx("verifying token", err)
+			http.Error(w, "500 - internal server error - verifying token", http.StatusInternalServerError)
+			return
+		}
+		s.serveAccount(w, r, log, acc, &la, remoteIP, t0)
+		return
+	}
+
 	acc, accName, err := store.OpenEmailAuth(log, email, password, true)
 	la.AccountName = accName
 	if err != nil {
@@ -135,6 +179,11 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "500 - internal server error - verifying credentials", http.StatusInternalServerError)
 		return
 	}
+	s.serveAccount(w, r, log, acc, &la, remoteIP, t0)
+}
+
+// serveAccount serves a request signed in to acc, and closes acc.
+func (s server) serveAccount(w http.ResponseWriter, r *http.Request, log mlog.Log, acc *store.Account, la *store.LoginAttempt, remoteIP net.IP, t0 time.Time) {
 	defer func() {
 		err := acc.Close()
 		log.Check(err, "closing account")

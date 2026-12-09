@@ -54,6 +54,7 @@ import (
 	"github.com/mjl-/mox/dmarcrpt"
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/dnsbl"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -154,6 +155,8 @@ var commands = []struct {
 	{"config sendkey add", cmdConfigSendkeyAdd},
 	{"config sendkey list", cmdConfigSendkeyList},
 	{"config sendkey rm", cmdConfigSendkeyRemove},
+	{"config identity client add", cmdConfigIdentityClientAdd},
+	{"config identity client rm", cmdConfigIdentityClientRemove},
 	{"config address add", cmdConfigAddressAdd},
 	{"config address rm", cmdConfigAddressRemove},
 	{"config domain add", cmdConfigDomainAdd},
@@ -1091,6 +1094,85 @@ func ctlcmdConfigAccountSystem(ctl *ctl, account string, system bool) {
 	ctl.xwrite(account)
 	ctl.xwrite(fmt.Sprint(system))
 	ctl.xreadok()
+}
+
+func cmdConfigIdentityClientAdd(c *cmd) {
+	c.params = "id name"
+	c.help = `Make a client for the identity service and print its secret.
+
+An app configured as client of the identity service trades an account's
+password for tokens, and signs in with those tokens on IMAP, submission,
+ManageSieve and CalDAV. The id is 1 to 64 characters a-z, 0-9 and '-', the name
+shows in the login history.
+
+The secret is printed once and can't be shown again. Only its bcrypt hash goes
+in mox.conf. mox never rewrites mox.conf, so the client is printed for you to
+add to its Identity section, followed by a restart of mox.
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+	id, name := args[0], args[1]
+	if !mox.IdentityClientIDValid(id) {
+		log.Fatalf("client id must be 1 to 64 characters a-z, 0-9 and '-'")
+	}
+	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
+		log.Fatalf("name must be a single non-empty line")
+	}
+	secret, hash := xidentityClientSecret()
+	fmt.Printf(`Client secret, shown only now, for the app:
+
+	%s
+
+Add the client to mox.conf, then restart mox:
+
+Identity:
+	Clients:
+		%s:
+			Name: %s
+			SecretHash: %s
+
+If mox.conf already has an Identity section with Clients, add only the client
+under it.
+`, secret, id, name, hash)
+}
+
+// xidentityClientSecret returns a new client secret and its bcrypt hash.
+func xidentityClientSecret() (secret, hash string) {
+	buf := make([]byte, 32)
+	_, err := cryptorand.Read(buf)
+	xcheckf(err, "reading random bytes")
+	secret = identity.ClientSecretPrefix + base64.RawURLEncoding.EncodeToString(buf)
+	h, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
+	xcheckf(err, "hashing secret")
+	return secret, string(h)
+}
+
+func cmdConfigIdentityClientRemove(c *cmd) {
+	c.params = "id"
+	c.help = `End all sessions of an identity service client.
+
+The client's tokens stop working at once, and connections signed in with them
+are closed within a minute. mox never rewrites mox.conf: remove the client from
+the Identity section of mox.conf yourself and restart mox, or the app can sign
+in again. Sessions of clients not in mox.conf also end when mox starts.
+`
+	args := c.Parse()
+	if len(args) != 1 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	n := ctlcmdConfigIdentityClientRemove(xctl(), args[0])
+	fmt.Printf("%s sessions ended\nnow remove client %q from mox.conf and restart mox\n", n, args[0])
+}
+
+func ctlcmdConfigIdentityClientRemove(ctl *ctl, id string) string {
+	ctl.xwrite("identityclientrm")
+	ctl.xwrite(id)
+	ctl.xreadok()
+	return ctl.xread()
 }
 
 func cmdConfigSendkeyAdd(c *cmd) {

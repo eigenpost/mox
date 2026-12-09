@@ -830,6 +830,31 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	TrustedProxies:
 		-
 
+	# Identity service: lets the listed apps trade an account's password for tokens,
+	# and sign in with those tokens instead of the password. Endpoints are served
+	# under /identity/ on every listener with AdminHTTP or AdminHTTPS: token (password
+	# and refresh_token grants), revoke and keys. Access tokens are signed with an
+	# Ed25519 key kept in the data directory as identity.key, and are accepted with
+	# SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve once TLS is
+	# active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP delivery or
+	# the account and admin web pages. If absent, there are no endpoints and no token
+	# sign-in. (optional)
+	Identity:
+
+		# Apps that may trade a password for tokens, keyed by client id: 1 to 64
+		# characters a-z, 0-9 and '-'. Add one with 'mox config identity client add',
+		# which prints the secret once. After removing a client, its sessions end at the
+		# next start, or at once with 'mox config identity client rm'. (optional)
+		Clients:
+			x:
+
+				# Name of the app, shown as the client of its sign-ins in the login history.
+				Name:
+
+				# Bcrypt hash of the client secret, which the app sends with HTTP basic
+				# authentication to the token and revoke endpoints.
+				SecretHash:
+
 # domains.conf
 
 	# NOTE: This config file is in 'sconf' format. Indent with tabs. Comments must be

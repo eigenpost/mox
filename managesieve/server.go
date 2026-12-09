@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/text/unicode/norm"
@@ -34,6 +35,7 @@ import (
 	"github.com/mjl-/bstore"
 
 	"github.com/mjl-/mox/config"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/metrics"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -212,6 +214,12 @@ type conn struct {
 	authFailed int
 
 	loginAttempt *store.LoginAttempt
+
+	// For connections signed in with an identity access token: set by another
+	// goroutine when the token's session ends, after which reads fail and the
+	// connection closes.
+	sessionEnded     atomic.Bool
+	stopSessionWatch func()
 }
 
 func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, noRequireSTARTTLS bool) {
@@ -254,6 +262,9 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, n
 	c.log.Info("new connection", slog.Any("remote", c.remoteAddr()), slog.Any("local", c.conn.LocalAddr()), slog.String("listener", listenerName))
 
 	defer func() {
+		if c.stopSessionWatch != nil {
+			c.stopSessionWatch()
+		}
 		err := c.conn.Close()
 		c.log.Check(err, "closing connection")
 
@@ -361,6 +372,12 @@ func (c *conn) command() {
 	// while the user edits a script.
 	err := c.conn.SetReadDeadline(time.Now().Add(30 * time.Minute))
 	c.log.Check(err, "setting read deadline")
+	// Checked after setting the deadline: the session watcher sets the flag before
+	// it moves the deadline to now, so either we see the flag, or the read stops.
+	if c.sessionEnded.Load() {
+		c.xwriteResponse("BYE", "", "session ended")
+		panic(fmt.Errorf("identity session ended (%w)", errIO))
+	}
 
 	cmd = strings.ToLower(c.xreadAtom())
 	if cmd == "" {
@@ -632,6 +649,10 @@ func (c *conn) saslMechanisms() []string {
 	if c.tls {
 		l = append([]string{"SCRAM-SHA-256-PLUS", "SCRAM-SHA-1-PLUS"}, l...)
 	}
+	// Only with TLS: the token signs in like a password.
+	if c.tls && identity.Enabled() {
+		l = append(l, "OAUTHBEARER", "XOAUTH2")
+	}
 	return l
 }
 
@@ -791,8 +812,8 @@ func (c *conn) cmdAuthenticate() {
 		s := c.xstring()
 		haveInitial = true
 		var err error
-		if mech == "PLAIN" {
-			// Don't log the password.
+		if mech == "PLAIN" || mech == "OAUTHBEARER" || mech == "XOAUTH2" {
+			// Don't log the password or token.
 			c.tr.SetTrace(mlog.LevelTraceauth)
 		}
 		initial, err = base64.StdEncoding.DecodeString(s)
@@ -826,6 +847,7 @@ func (c *conn) cmdAuthenticate() {
 
 	var acc *store.Account
 	var username string
+	var sessionID string // For a sign-in with an identity access token.
 	defer func() {
 		if acc != nil {
 			err := acc.Close()
@@ -944,6 +966,56 @@ func (c *conn) cmdAuthenticate() {
 				c.xwriteResponse("OK", "SASL "+quote(base64.StdEncoding.EncodeToString([]byte(s3))), "authenticated")
 			}
 		}()
+
+	case "OAUTHBEARER", "XOAUTH2":
+		oauthbearer := mech == "OAUTHBEARER"
+		buf := initial
+		if !haveInitial {
+			c.xwrite(`""` + "\r\n")
+			c.xflush()
+			c.tr.SetTrace(mlog.LevelTraceauth)
+			buf = c.xreadSASLResponse()
+			c.tr.SetTrace(mlog.LevelTrace)
+		}
+		var token string
+		var err error
+		if oauthbearer {
+			username, token, err = identity.ParseOAuthBearer(buf)
+		} else {
+			username, token, err = identity.ParseXOAUTH2(buf)
+		}
+		if err != nil {
+			c.loginAttempt.Result = store.AuthBadProtocol
+			xno("", "%s", err)
+		}
+		username = norm.NFC.String(username)
+		c.loginAttempt.LoginAddress = username
+
+		var tok identity.Token
+		acc, tok, err = identity.OpenAccount(context.TODO(), c.log, username, token)
+		c.loginAttempt.UserAgent = tok.ClientName
+		if err != nil {
+			if errors.Is(err, identity.ErrInvalidToken) {
+				c.loginAttempt.Result = store.AuthBadCredentials
+				c.log.Infox("authentication with token failed", err, slog.String("username", username))
+				if oauthbearer {
+					// The error goes in a challenge, and the client answers with a dummy
+					// response before we can fail the command.
+					c.xwrite(quote(base64.StdEncoding.EncodeToString([]byte(identity.OAuthBearerError))) + "\r\n")
+					c.xflush()
+					c.xstring()
+					c.xend()
+				}
+				xno("", "bad credentials")
+			}
+			xcheckf(err, "checking token")
+		}
+		if username == "" {
+			username = tok.Email
+		}
+		c.loginAttempt.LoginAddress = username
+		c.loginAttempt.AccountName = acc.Name
+		sessionID = tok.SessionID
 	}
 
 	if accConf, ok := acc.Conf(); !ok {
@@ -959,6 +1031,15 @@ func (c *conn) cmdAuthenticate() {
 	c.account = acc
 	acc = nil // Don't close.
 	c.username = username
+	if sessionID != "" {
+		conn := c.conn
+		log := c.log
+		c.stopSessionWatch = identity.WatchSession(log, sessionID, func() {
+			c.sessionEnded.Store(true)
+			err := conn.SetReadDeadline(time.Now())
+			log.Check(err, "setting read deadline to stop connection of ended session")
+		})
+	}
 	c.log.Info("authenticated", slog.String("mech", strings.ToLower(mech)))
 	if !strings.HasPrefix(mech, "SCRAM-") {
 		c.xwriteResponse("OK", "", "authenticated")

@@ -2624,10 +2624,17 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 
 		return sessionRemoveAll(context.TODO(), log, tx, a.Name)
 	})
-	if err == nil {
-		log.Info("new password set for account", slog.String("account", a.Name))
+	if err != nil {
+		return err
 	}
-	return err
+	log.Info("new password set for account", slog.String("account", a.Name))
+
+	// Tokens were handed out for the old password. Whoever changed it may be locking
+	// out someone who knew it, so the apps signed in with it must sign in again.
+	if _, err := IdentitySessionsEndAccount(context.TODO(), log, a.Name); err != nil {
+		return fmt.Errorf("ending identity sessions after password change: %v", err)
+	}
+	return nil
 }
 
 // SessionsClear invalidates all (web) login sessions for the account.

@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/mjl-/autocert"
@@ -626,6 +627,20 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 			continue
 		}
 		c.TrustedProxyPrefixes = append(c.TrustedProxyPrefixes, prefix.Masked())
+	}
+
+	if c.Identity != nil {
+		for id, client := range c.Identity.Clients {
+			if !IdentityClientIDValid(id) {
+				addErrorf("identity client id %q: must be 1 to 64 characters a-z, 0-9 and '-'", id)
+			}
+			if client.Name == "" {
+				addErrorf("identity client %q: name required", id)
+			}
+			if _, err := bcrypt.Cost([]byte(client.SecretHash)); err != nil {
+				addErrorf("identity client %q: secret hash is not a bcrypt hash: %v", id, err)
+			}
+		}
 	}
 
 	if c.HostTLSRPT.Account != "" {

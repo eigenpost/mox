@@ -19,6 +19,7 @@ import (
 	"github.com/mjl-/bstore"
 
 	"github.com/mjl-/mox/dmarcdb"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/moxvar"
 	"github.com/mjl-/mox/mtastsdb"
@@ -385,6 +386,13 @@ func xbackupctl(ctx context.Context, xctl *ctl) {
 	backupDB(tlsrptdb.ResultDB, "tlsrptresult.db")
 	backupFile("receivedid.key")
 
+	// Signing keys of the identity service, only present when it is configured.
+	if _, err := os.Stat(filepath.Join(srcDataDir, identity.KeyFile)); err == nil {
+		backupFile(identity.KeyFile)
+	} else if !os.IsNotExist(err) {
+		xerrx("copying identity key", err)
+	}
+
 	// Acme directory is optional.
 	srcAcmeDir := filepath.Join(srcDataDir, "acme")
 	if _, err := os.Stat(srcAcmeDir); err == nil {
@@ -670,7 +678,7 @@ func xbackupctl(ctx context.Context, xctl *ctl) {
 		}
 
 		switch p {
-		case "auth.db", "dmarcrpt.db", "dmarceval.db", "mtasts.db", "tlsrpt.db", "tlsrptresult.db", "receivedid.key", "ctl":
+		case "auth.db", "dmarcrpt.db", "dmarceval.db", "mtasts.db", "tlsrpt.db", "tlsrptresult.db", "receivedid.key", identity.KeyFile, "ctl":
 			// Already handled.
 			return nil
 		case "lastknownversion": // Optional file, not yet handled.

@@ -8,6 +8,7 @@ import (
 	"github.com/mjl-/mox/dmarcdb"
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/http"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/imapserver"
 	"github.com/mjl-/mox/managesieve"
 	"github.com/mjl-/mox/mlog"
@@ -86,6 +87,10 @@ func start(mtastsdbRefresher, sendDMARCReports, sendTLSReports, skipForkExec boo
 
 	if err := store.Init(mox.Context); err != nil {
 		return fmt.Errorf("store init: %s", err)
+	}
+
+	if err := identity.Init(mox.Context); err != nil {
+		return fmt.Errorf("identity init: %s", err)
 	}
 
 	done := make(chan struct{}) // Goroutines for messages and webhooks, and cleaners.

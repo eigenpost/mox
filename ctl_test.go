@@ -353,10 +353,28 @@ func TestCtl(t *testing.T) {
 		ctlcmdConfigSendkeyRemove(xctl, "mjl2", keys[0].ID)
 	})
 
+	// "identityclientrm"
+	webmailSession, _, err := store.IdentitySessionAdd(ctxbg, "webmail", "mjl2", "mjl2@mox2.example", "", "")
+	tcheck(t, err, "add identity session")
+	appSession, _, err := store.IdentitySessionAdd(ctxbg, "app", "mjl2", "mjl2@mox2.example", "", "")
+	tcheck(t, err, "add identity session")
+	testctl(func(xctl *ctl) {
+		if n := ctlcmdConfigIdentityClientRemove(xctl, "app"); n != "1" {
+			t.Fatalf("identity client rm ended %s sessions, expected 1", n)
+		}
+	})
+	if !store.IdentitySessionEnded(appSession.SessionID) || store.IdentitySessionEnded(webmailSession.SessionID) {
+		t.Fatalf("identity client rm ended the wrong sessions")
+	}
+
 	// "accountrm"
 	testctl(func(xctl *ctl) {
 		ctlcmdConfigAccountRemove(xctl, "mjl2")
 	})
+	// Removing an account ends its identity sessions.
+	if !store.IdentitySessionEnded(webmailSession.SessionID) {
+		t.Fatalf("identity session not ended after account removal")
+	}
 
 	// "domaindisabled"
 	testctl(func(xctl *ctl) {

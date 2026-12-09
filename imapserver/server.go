@@ -67,6 +67,7 @@ import (
 	"github.com/mjl-/flate"
 
 	"github.com/mjl-/mox/config"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/junk"
 	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/metrics"
@@ -249,6 +250,12 @@ type conn struct {
 	uidnext   store.UID   // We don't return search/fetch/etc results for uids >= uidnext, which is updated when applying changes.
 	exists    uint32      // Needed for uidonly, equal to len(uids) for non-uidonly sessions.
 	uids      []store.UID // UIDs known in this session, sorted. todo future: store more space-efficiently, as ranges.
+
+	// For connections signed in with an identity access token: set by another
+	// goroutine when the token's session ends, after which reads fail and the
+	// connection closes.
+	sessionEnded     atomic.Bool
+	stopSessionWatch func()
 }
 
 // capability for use with ENABLED and CAPABILITY. We always keep this upper case,
@@ -357,6 +364,7 @@ var commands = map[string]func(c *conn, tag, cmd string, p *parser){
 
 var errIO = errors.New("io error")             // For read/write errors and errors that should close the connection.
 var errProtocol = errors.New("protocol error") // For protocol errors for which a stack trace should be printed.
+var errSessionEnded = fmt.Errorf("identity session ended (%w)", errIO)
 
 var sanityChecks bool
 
@@ -605,9 +613,16 @@ func (c *conn) readline0() (string, error) {
 	}
 	err := c.conn.SetReadDeadline(time.Now().Add(d))
 	c.log.Check(err, "setting read deadline")
+	// Checked after setting the deadline: the session watcher sets the flag before
+	// it moves the deadline to now, so either we see the flag, or the read stops.
+	if c.sessionEnded.Load() {
+		return "", errSessionEnded
+	}
 
 	line, err := bufpool.Readline(c.log, c.br)
-	if err != nil && errors.Is(err, moxio.ErrLineTooLong) {
+	if err != nil && c.sessionEnded.Load() {
+		return "", errSessionEnded
+	} else if err != nil && errors.Is(err, moxio.ErrLineTooLong) {
 		return "", fmt.Errorf("%s (%w)", err, errProtocol)
 	} else if err != nil {
 		return "", fmt.Errorf("%s (%w)", err, errIO)
@@ -638,7 +653,9 @@ func (c *conn) xreadline(readCmd bool) string {
 		line, err = c.readline0()
 	}
 	if err != nil {
-		if readCmd && errors.Is(err, os.ErrDeadlineExceeded) {
+		if errors.Is(err, errSessionEnded) {
+			c.xwriteSessionEnded()
+		} else if readCmd && errors.Is(err, os.ErrDeadlineExceeded) {
 			err := c.conn.SetDeadline(time.Now().Add(10 * time.Second))
 			c.log.Check(err, "setting deadline")
 			c.xwritelinef("* BYE inactive")
@@ -664,6 +681,26 @@ func (c *conn) xreadline(readCmd bool) string {
 	c.log.Check(err, "setting write deadline")
 
 	return line
+}
+
+// xwriteSessionEnded tells the client its connection is closed because the
+// identity session of its access token ended.
+func (c *conn) xwriteSessionEnded() {
+	err := c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	c.log.Check(err, "setting write deadline")
+	c.xwritelinef("* BYE session ended")
+}
+
+// watchSession closes the connection, signed in with an access token, once its
+// identity session ends.
+func (c *conn) watchSession(sid string) {
+	conn := c.conn
+	log := c.logbg()
+	c.stopSessionWatch = identity.WatchSession(log, sid, func() {
+		c.sessionEnded.Store(true)
+		err := conn.SetReadDeadline(time.Now())
+		log.Check(err, "setting read deadline to stop connection of ended session")
+	})
 }
 
 // write tagged command response, but first write pending changes.
@@ -849,6 +886,9 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 		slog.String("listener", listenerName))
 
 	defer func() {
+		if c.stopSessionWatch != nil {
+			c.stopSessionWatch()
+		}
 		err := c.conn.Close()
 		if err != nil {
 			c.log.Debugx("closing connection", err)
@@ -1308,7 +1348,9 @@ func (c *conn) command() {
 			case le := <-c.lineChan():
 				c.line = nil
 				if err := le.err; err != nil {
-					if errors.Is(err, os.ErrDeadlineExceeded) {
+					if errors.Is(err, errSessionEnded) {
+						c.xwriteSessionEnded()
+					} else if errors.Is(err, os.ErrDeadlineExceeded) {
 						err := c.conn.SetDeadline(time.Now().Add(10 * time.Second))
 						c.log.Check(err, "setting write deadline")
 						c.xwritelinef("* BYE inactive")
@@ -2409,6 +2451,9 @@ func (c *conn) capabilities() string {
 	if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
 		caps += " AUTH=EXTERNAL"
 	}
+	if c.tls && identity.Enabled() {
+		caps += " AUTH=OAUTHBEARER AUTH=XOAUTH2"
+	}
 	return caps
 }
 
@@ -2668,6 +2713,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 	// check that the account is the same.
 	var account *store.Account
 	var username string
+	var sessionID string // For a sign-in with an identity access token.
 	defer func() {
 		if account != nil {
 			err := account.Close()
@@ -2837,6 +2883,55 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		account, c.loginAttempt.AccountName, _, err = store.OpenEmail(c.log, username, false)
 		xcheckf(err, "looking up username from tls client authentication")
 
+	case "OAUTHBEARER", "XOAUTH2":
+		c.loginAttempt.AuthMech = strings.ToLower(authType)
+		oauthbearer := c.loginAttempt.AuthMech == "oauthbearer"
+
+		// Only offered with TLS: the token signs in like a password.
+		if !c.tls || !identity.Enabled() {
+			xuserErrorf("method not supported")
+		}
+
+		// The token is a secret, mark as traceauth.
+		defer c.xtraceread(mlog.LevelTraceauth)()
+		buf := xreadInitial()
+		c.xtraceread(mlog.LevelTrace) // Restore.
+		var token string
+		var err error
+		if oauthbearer {
+			username, token, err = identity.ParseOAuthBearer(buf)
+		} else {
+			username, token, err = identity.ParseXOAUTH2(buf)
+		}
+		if err != nil {
+			c.loginAttempt.Result = store.AuthBadProtocol
+			xuserErrorf("%s", err)
+		}
+		username = norm.NFC.String(username)
+		c.loginAttempt.LoginAddress = username
+
+		var tok identity.Token
+		account, tok, err = identity.OpenAccount(context.TODO(), c.log, username, token)
+		c.loginAttempt.UserAgent = tok.ClientName
+		if err != nil {
+			if errors.Is(err, identity.ErrInvalidToken) {
+				c.loginAttempt.Result = store.AuthBadCredentials
+				c.log.Infox("authentication with token failed", err, slog.String("username", username))
+				if oauthbearer {
+					// The error goes in a challenge, and the client answers with a dummy
+					// response before we can fail the command.
+					c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(identity.OAuthBearerError)))
+					c.xreadline(false)
+				}
+				xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
+			}
+			xserverErrorf("checking token: %v", err)
+		}
+		if username == "" {
+			username = tok.Email
+		}
+		sessionID = tok.SessionID
+
 	default:
 		c.loginAttempt.AuthMech = "(unrecognized)"
 		xuserErrorf("method not supported")
@@ -2888,6 +2983,9 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 	c.loginAttempt.Result = store.AuthSuccess
 	c.authFailed = 0
 	c.state = stateAuthenticated
+	if sessionID != "" {
+		c.watchSession(sessionID)
+	}
 	c.xwriteresultf("%s OK [CAPABILITY %s] authenticate done", tag, c.capabilities())
 }
 
@@ -4229,7 +4327,9 @@ Wait:
 		case le := <-c.lineChan():
 			c.line = nil
 			if err := le.err; err != nil {
-				if errors.Is(le.err, os.ErrDeadlineExceeded) {
+				if errors.Is(err, errSessionEnded) {
+					c.xwriteSessionEnded()
+				} else if errors.Is(le.err, os.ErrDeadlineExceeded) {
 					err := c.conn.SetDeadline(time.Now().Add(10 * time.Second))
 					c.log.Check(err, "setting deadline")
 					c.xwritelinef("* BYE inactive")
