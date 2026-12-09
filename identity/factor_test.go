@@ -664,8 +664,15 @@ func TestPasskey(t *testing.T) {
 	if !slices.Equal(claims.AMR, []string{"pwd", "hwk"}) {
 		t.Fatalf("amr %v", claims.AMR)
 	}
-	// Bad rp_id with the password: invalid request.
-	expectErr(t, c.post("/identity/token", "grant_type", "password", "username", "alice@example.org", "password", testPassword, "rp_id", "other.org", "origin", testOrigin), http.StatusBadRequest, "invalid_request", "")
+	// A relying party the client doesn't allow, with the password: the sign-in goes
+	// on without a passkey, the recovery code still offered.
+	r = c.post("/identity/token", "grant_type", "password", "username", "alice@example.org", "password", testPassword, "rp_id", "other.org", "origin", testOrigin)
+	expectErr(t, r, http.StatusUnauthorized, "factor_required", "")
+	if f, _ := r.body["factors"].([]any); len(f) != 1 || f[0] != "recovery" || r.body["passkey_options"] != nil {
+		t.Fatalf("factors without a passkey: %v", r.body)
+	}
+	// And a wrong password with it is still just a wrong password.
+	expectErr(t, c.post("/identity/token", "grant_type", "password", "username", "alice@example.org", "password", "wrong", "rp_id", "other.org", "origin", "https://other.example"), http.StatusBadRequest, "invalid_grant", "credentials")
 
 	// A sign count that doesn't increase is refused.
 	r = password()

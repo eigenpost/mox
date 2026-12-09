@@ -99,14 +99,16 @@ func (h handler) passwordGrant(log mlog.Log, w http.ResponseWriter, r *http.Requ
 		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
 		return
 	}
-	// For passkey options, should the account have a passkey.
+	// For passkey options, should the account have a passkey. An origin the client
+	// doesn't list only means no passkey is offered: the password is still checked,
+	// and an account with another factor still signs in with it.
 	var wa *webauthn.WebAuthn
 	if rpID != "" || origin != "" {
 		var err error
 		wa, rpID, origin, err = relyingParty(clientID, rpID, origin)
 		if err != nil {
-			writeError(log, w, http.StatusBadRequest, "invalid_request", "")
-			return
+			log.Debugx("no passkey for this sign-in", err, slog.String("client", clientID), slog.String("origin", origin))
+			wa = nil
 		}
 	}
 
@@ -180,20 +182,19 @@ func (h handler) factorRequired(log mlog.Log, w http.ResponseWriter, r *http.Req
 	if haveTOTP {
 		resp.Factors = append(resp.Factors, "totp")
 	}
-	if havePasskey {
+	// A passkey is offered only where it can be used: with the client's relying party.
+	if havePasskey && wa != nil {
 		resp.Factors = append(resp.Factors, "passkey")
-		if wa != nil {
-			user, err := accountPasskeyUser(r.Context(), accName, email)
-			if err == nil {
-				var opts *protocol.CredentialAssertion
-				opts, p.webauthn, err = wa.BeginLogin(user, webauthn.WithUserVerification(protocol.VerificationRequired))
-				resp.PasskeyOptions = opts
-			}
-			if err != nil {
-				log.Errorx("starting passkey assertion", err)
-				writeError(log, w, http.StatusInternalServerError, "server_error", "")
-				return
-			}
+		user, err := accountPasskeyUser(r.Context(), accName, email)
+		if err == nil {
+			var opts *protocol.CredentialAssertion
+			opts, p.webauthn, err = wa.BeginLogin(user, webauthn.WithUserVerification(protocol.VerificationRequired))
+			resp.PasskeyOptions = opts
+		}
+		if err != nil {
+			log.Errorx("starting passkey assertion", err)
+			writeError(log, w, http.StatusInternalServerError, "server_error", "")
+			return
 		}
 	}
 	if n, err := store.RecoveryCodesLeft(r.Context(), accName); err != nil {
