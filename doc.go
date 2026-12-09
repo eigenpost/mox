@@ -815,6 +815,8 @@ during those commands instead of during "data".
 	usage: mox localserve
 	  -dir string
 	    	configuration storage directory (default "$userconfigdir/mox-localserve")
+	  -hostname string
+	    	host name of the server, also in its self-signed certificate next to localhost, for clients reaching it by another name, e.g. a container's service name. only used when writing configuration, at first launch. (default "localhost")
 	  -initonly
 	    	write configuration files and exit
 	  -ip string
