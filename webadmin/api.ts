@@ -650,6 +650,13 @@ export interface AppPasswordInfo {
 	LastAddress: string
 }
 
+// AppPasswordAdded is a new app password, with its value, which is shown only
+// once.
+export interface AppPasswordAdded {
+	ID: number
+	Value: string  // Starts with "epap_".
+}
+
 // FactorInfo is a factor without its secrets, for listing.
 export interface FactorInfo {
 	ID: number
@@ -1207,7 +1214,7 @@ export enum AuthResult {
 	AuthAborted = "aborted",
 }
 
-export const structTypes: {[typename: string]: boolean} = {"Account":true,"Address":true,"AddressAlias":true,"Alias":true,"AliasAddress":true,"AppPasswordInfo":true,"AuthResults":true,"AutoconfCheckResult":true,"AutodiscoverCheckResult":true,"AutodiscoverSRV":true,"AutomaticJunkFlags":true,"Canonicalization":true,"CheckResult":true,"ClientConfigs":true,"ClientConfigsEntry":true,"ConfigDomain":true,"DANECheckResult":true,"DKIM":true,"DKIMAuthResult":true,"DKIMCheckResult":true,"DKIMRecord":true,"DMARC":true,"DMARCCheckResult":true,"DMARCRecord":true,"DMARCSummary":true,"DNSSECResult":true,"DateRange":true,"Destination":true,"Directive":true,"Domain":true,"DomainFeedback":true,"Dynamic":true,"Evaluation":true,"EvaluationStat":true,"Extension":true,"FactorInfo":true,"FailureDetails":true,"Filter":true,"HoldRule":true,"Hook":true,"HookFilter":true,"HookResult":true,"HookRetired":true,"HookRetiredFilter":true,"HookRetiredSort":true,"HookSort":true,"IPDomain":true,"IPRevCheckResult":true,"Identifiers":true,"IncomingWebhook":true,"JunkFilter":true,"LoginAttempt":true,"MTASTS":true,"MTASTSCheckResult":true,"MTASTSRecord":true,"MX":true,"MXCheckResult":true,"Modifier":true,"Msg":true,"MsgResult":true,"MsgRetired":true,"OutgoingWebhook":true,"Pair":true,"Policy":true,"PolicyEvaluated":true,"PolicyOverrideReason":true,"PolicyPublished":true,"PolicyRecord":true,"Record":true,"Report":true,"ReportMetadata":true,"ReportRecord":true,"Result":true,"ResultPolicy":true,"RetiredFilter":true,"RetiredSort":true,"Reverse":true,"Route":true,"Row":true,"Ruleset":true,"SMTPAuth":true,"SPFAuthResult":true,"SPFCheckResult":true,"SPFRecord":true,"SRV":true,"SRVConfCheckResult":true,"STSMX":true,"Selector":true,"SendKeyInfo":true,"Sort":true,"SubjectPass":true,"Summary":true,"SuppressAddress":true,"Suppression":true,"TLSCheckResult":true,"TLSPublicKey":true,"TLSRPT":true,"TLSRPTCheckResult":true,"TLSRPTDateRange":true,"TLSRPTRecord":true,"TLSRPTSummary":true,"TLSRPTSuppressAddress":true,"TLSReportRecord":true,"TLSResult":true,"Transport":true,"TransportDirect":true,"TransportSMTP":true,"TransportSocks":true,"URI":true,"WebForward":true,"WebHandler":true,"WebInternal":true,"WebRedirect":true,"WebStatic":true,"WebserverConfig":true}
+export const structTypes: {[typename: string]: boolean} = {"Account":true,"Address":true,"AddressAlias":true,"Alias":true,"AliasAddress":true,"AppPasswordAdded":true,"AppPasswordInfo":true,"AuthResults":true,"AutoconfCheckResult":true,"AutodiscoverCheckResult":true,"AutodiscoverSRV":true,"AutomaticJunkFlags":true,"Canonicalization":true,"CheckResult":true,"ClientConfigs":true,"ClientConfigsEntry":true,"ConfigDomain":true,"DANECheckResult":true,"DKIM":true,"DKIMAuthResult":true,"DKIMCheckResult":true,"DKIMRecord":true,"DMARC":true,"DMARCCheckResult":true,"DMARCRecord":true,"DMARCSummary":true,"DNSSECResult":true,"DateRange":true,"Destination":true,"Directive":true,"Domain":true,"DomainFeedback":true,"Dynamic":true,"Evaluation":true,"EvaluationStat":true,"Extension":true,"FactorInfo":true,"FailureDetails":true,"Filter":true,"HoldRule":true,"Hook":true,"HookFilter":true,"HookResult":true,"HookRetired":true,"HookRetiredFilter":true,"HookRetiredSort":true,"HookSort":true,"IPDomain":true,"IPRevCheckResult":true,"Identifiers":true,"IncomingWebhook":true,"JunkFilter":true,"LoginAttempt":true,"MTASTS":true,"MTASTSCheckResult":true,"MTASTSRecord":true,"MX":true,"MXCheckResult":true,"Modifier":true,"Msg":true,"MsgResult":true,"MsgRetired":true,"OutgoingWebhook":true,"Pair":true,"Policy":true,"PolicyEvaluated":true,"PolicyOverrideReason":true,"PolicyPublished":true,"PolicyRecord":true,"Record":true,"Report":true,"ReportMetadata":true,"ReportRecord":true,"Result":true,"ResultPolicy":true,"RetiredFilter":true,"RetiredSort":true,"Reverse":true,"Route":true,"Row":true,"Ruleset":true,"SMTPAuth":true,"SPFAuthResult":true,"SPFCheckResult":true,"SPFRecord":true,"SRV":true,"SRVConfCheckResult":true,"STSMX":true,"Selector":true,"SendKeyInfo":true,"Sort":true,"SubjectPass":true,"Summary":true,"SuppressAddress":true,"Suppression":true,"TLSCheckResult":true,"TLSPublicKey":true,"TLSRPT":true,"TLSRPTCheckResult":true,"TLSRPTDateRange":true,"TLSRPTRecord":true,"TLSRPTSummary":true,"TLSRPTSuppressAddress":true,"TLSReportRecord":true,"TLSResult":true,"Transport":true,"TransportDirect":true,"TransportSMTP":true,"TransportSocks":true,"URI":true,"WebForward":true,"WebHandler":true,"WebInternal":true,"WebRedirect":true,"WebStatic":true,"WebserverConfig":true}
 export const stringsTypes: {[typename: string]: boolean} = {"Align":true,"AppPasswordScope":true,"AuthResult":true,"CSRFToken":true,"DMARCPolicy":true,"FactorType":true,"IP":true,"Localpart":true,"Mode":true,"RUA":true}
 export const intsTypes: {[typename: string]: boolean} = {}
 export const types: TypenameMap = {
@@ -1287,6 +1294,7 @@ export const types: TypenameMap = {
 	"Reverse": {"Name":"Reverse","Docs":"","Fields":[{"Name":"Hostnames","Docs":"","Typewords":["[]","string"]}]},
 	"SendKeyInfo": {"Name":"SendKeyInfo","Docs":"","Fields":[{"Name":"ID","Docs":"","Typewords":["int64"]},{"Name":"Name","Docs":"","Typewords":["string"]},{"Name":"Created","Docs":"","Typewords":["timestamp"]},{"Name":"LastUsed","Docs":"","Typewords":["timestamp"]}]},
 	"AppPasswordInfo": {"Name":"AppPasswordInfo","Docs":"","Fields":[{"Name":"ID","Docs":"","Typewords":["int64"]},{"Name":"Name","Docs":"","Typewords":["string"]},{"Name":"Scope","Docs":"","Typewords":["AppPasswordScope"]},{"Name":"Created","Docs":"","Typewords":["timestamp"]},{"Name":"LastUsed","Docs":"","Typewords":["nullable","timestamp"]},{"Name":"LastAddress","Docs":"","Typewords":["string"]}]},
+	"AppPasswordAdded": {"Name":"AppPasswordAdded","Docs":"","Fields":[{"Name":"ID","Docs":"","Typewords":["int64"]},{"Name":"Value","Docs":"","Typewords":["string"]}]},
 	"FactorInfo": {"Name":"FactorInfo","Docs":"","Fields":[{"Name":"ID","Docs":"","Typewords":["int64"]},{"Name":"Type","Docs":"","Typewords":["FactorType"]},{"Name":"Name","Docs":"","Typewords":["string"]},{"Name":"Created","Docs":"","Typewords":["timestamp"]},{"Name":"LastUsed","Docs":"","Typewords":["nullable","timestamp"]}]},
 	"Suppression": {"Name":"Suppression","Docs":"","Fields":[{"Name":"ID","Docs":"","Typewords":["int64"]},{"Name":"Created","Docs":"","Typewords":["timestamp"]},{"Name":"Account","Docs":"","Typewords":["string"]},{"Name":"BaseAddress","Docs":"","Typewords":["string"]},{"Name":"OriginalAddress","Docs":"","Typewords":["string"]},{"Name":"Manual","Docs":"","Typewords":["bool"]},{"Name":"Reason","Docs":"","Typewords":["string"]}]},
 	"ClientConfigs": {"Name":"ClientConfigs","Docs":"","Fields":[{"Name":"Entries","Docs":"","Typewords":["[]","ClientConfigsEntry"]}]},
@@ -1415,6 +1423,7 @@ export const parser = {
 	Reverse: (v: any) => parse("Reverse", v) as Reverse,
 	SendKeyInfo: (v: any) => parse("SendKeyInfo", v) as SendKeyInfo,
 	AppPasswordInfo: (v: any) => parse("AppPasswordInfo", v) as AppPasswordInfo,
+	AppPasswordAdded: (v: any) => parse("AppPasswordAdded", v) as AppPasswordAdded,
 	FactorInfo: (v: any) => parse("FactorInfo", v) as FactorInfo,
 	Suppression: (v: any) => parse("Suppression", v) as Suppression,
 	ClientConfigs: (v: any) => parse("ClientConfigs", v) as ClientConfigs,
@@ -1853,13 +1862,25 @@ export class Client {
 	}
 
 	// AppPasswords lists an account's app passwords, without their values, oldest
-	// first. Only the person makes their own, there is no create here.
+	// first.
 	async AppPasswords(accountName: string): Promise<AppPasswordInfo[] | null> {
 		const fn: string = "AppPasswords"
 		const paramTypes: string[][] = [["string"]]
 		const returnTypes: string[][] = [["[]","AppPasswordInfo"]]
 		const params: any[] = [accountName]
 		return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params) as AppPasswordInfo[] | null
+	}
+
+	// AppPasswordAdd makes an app password for an account, for the operator's own
+	// tools, such as an importer that signs in to a mailbox and removes the app
+	// password when done. The scope is "mail", "calendar" or "both". The person is
+	// told in their Inbox, as for app passwords they make themselves.
+	async AppPasswordAdd(accountName: string, name: string, scope: string): Promise<AppPasswordAdded> {
+		const fn: string = "AppPasswordAdd"
+		const paramTypes: string[][] = [["string"],["string"],["string"]]
+		const returnTypes: string[][] = [["AppPasswordAdded"]]
+		const params: any[] = [accountName, name, scope]
+		return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params) as AppPasswordAdded
 	}
 
 	// AppPasswordRemove removes an app password of an account. New sign-ins with it

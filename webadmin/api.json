@@ -835,7 +835,7 @@
 		},
 		{
 			"Name": "AppPasswords",
-			"Docs": "AppPasswords lists an account's app passwords, without their values, oldest\nfirst. Only the person makes their own, there is no create here.",
+			"Docs": "AppPasswords lists an account's app passwords, without their values, oldest\nfirst.",
 			"Params": [
 				{
 					"Name": "accountName",
@@ -850,6 +850,38 @@
 					"Typewords": [
 						"[]",
 						"AppPasswordInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AppPasswordAdd",
+			"Docs": "AppPasswordAdd makes an app password for an account, for the operator's own\ntools, such as an importer that signs in to a mailbox and removes the app\npassword when done. The scope is \"mail\", \"calendar\" or \"both\". The person is\ntold in their Inbox, as for app passwords they make themselves.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "name",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "scope",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"AppPasswordAdded"
 					]
 				}
 			]
@@ -5682,6 +5714,26 @@
 				{
 					"Name": "LastAddress",
 					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AppPasswordAdded",
+			"Docs": "AppPasswordAdded is a new app password, with its value, which is shown only\nonce.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Value",
+					"Docs": "Starts with \"epap_\".",
 					"Typewords": [
 						"string"
 					]

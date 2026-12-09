@@ -2139,12 +2139,36 @@ func (Admin) SendKeyRemove(ctx context.Context, accountName string, id int64) {
 }
 
 // AppPasswords lists an account's app passwords, without their values, oldest
-// first. Only the person makes their own, there is no create here.
+// first.
 func (Admin) AppPasswords(ctx context.Context, accountName string) []store.AppPasswordInfo {
 	xcheckaccount(ctx, accountName)
 	l, err := store.AppPasswords(ctx, accountName)
 	xcheckf(ctx, err, "listing app passwords")
 	return l
+}
+
+// AppPasswordAdded is a new app password, with its value, which is shown only
+// once.
+type AppPasswordAdded struct {
+	ID    int64
+	Value string // Starts with "epap_".
+}
+
+// AppPasswordAdd makes an app password for an account, for the operator's own
+// tools, such as an importer that signs in to a mailbox and removes the app
+// password when done. The scope is "mail", "calendar" or "both". The person is
+// told in their Inbox, as for app passwords they make themselves.
+func (Admin) AppPasswordAdd(ctx context.Context, accountName, name, scope string) AppPasswordAdded {
+	log := pkglog.WithContext(ctx)
+	xcheckaccount(ctx, accountName)
+	value, ap, err := store.AppPasswordCreate(ctx, accountName, name, store.AppPasswordScope(scope))
+	if errors.Is(err, store.ErrAppPasswordName) || errors.Is(err, store.ErrAppPasswordScope) || errors.Is(err, store.ErrAppPasswordExists) {
+		xcheckuserf(ctx, err, "adding app password")
+	}
+	xcheckf(ctx, err, "adding app password")
+	log.Info("app password added by administrator", slog.String("account", accountName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)), slog.Int64("id", ap.ID))
+	store.AppPasswordCreatedAlert(log, accountName, ap, true, "", "")
+	return AppPasswordAdded{ap.ID, value}
 }
 
 // AppPasswordRemove removes an app password of an account. New sign-ins with it

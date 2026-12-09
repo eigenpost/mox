@@ -128,12 +128,7 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 			return
 		}
 		log.Info("app password created", slog.String("account", accName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)))
-		store.Alert(log, accName, store.AlertMessage{
-			Subject: "New app password",
-			What:    fmt.Sprintf("An app password named %q was created for %s.", ap.Name, appPasswordScopeText(ap.Scope)),
-			Address: requestAddress(log, h.forwarded, r),
-			Device:  t.ClientName,
-		})
+		store.AppPasswordCreatedAlert(log, accName, ap, false, requestAddress(log, h.forwarded, r), t.ClientName)
 		v := appPasswordJSON(ap)
 		v.Password = value
 		writeJSON(log, w, http.StatusCreated, v)
@@ -159,16 +154,6 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 	default:
 		http.NotFound(w, r)
 	}
-}
-
-func appPasswordScopeText(scope store.AppPasswordScope) string {
-	switch scope {
-	case store.AppPasswordMail:
-		return "mail"
-	case store.AppPasswordCalendar:
-		return "calendar"
-	}
-	return "mail and calendar"
 }
 
 // requestAddress returns the visitor's address of a request to the factor or app

@@ -9,6 +9,7 @@ import (
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/scram"
 	"github.com/mjl-/mox/store"
+	"github.com/mjl-/mox/webadmin"
 )
 
 // requireSecondFactor sets SecondFactor required for the test domain until the
@@ -92,4 +93,31 @@ func TestSecondFactorRequired(t *testing.T) {
 			return la.AuthMech == mech && la.Result == store.AuthFactorRequired
 		})
 	}
+}
+
+// An app password added by the administrator signs in to a mailbox whose domain
+// requires a second factor while the account has none, as the operator's
+// importer does, until it is removed.
+func TestAdminAppPasswordRequired(t *testing.T) {
+	tc := startArgs(t, false, true, true, true, true, "mjl")
+	defer tc.close()
+	identitySetup(t, "mjl", "mjl@mox.example")
+	requireSecondFactor(t)
+	if l, err := store.FactorInfos(ctxbg, "mjl"); err != nil || len(l) != 0 {
+		t.Fatalf("factors %v %v", l, err)
+	}
+
+	api := webadmin.Admin{}
+	added := api.AppPasswordAdd(ctxbg, "mjl", "importer", "mail")
+
+	tc.transactf("no", "login mjl@mox.example \"%s\"", password0)
+	tc2 := startArgs(t, false, false, true, true, false, "mjl")
+	tc2.transactf("ok", "authenticate plain %s", plainAuth("mjl@mox.example", added.Value))
+	tc2.transactf("ok", "select inbox")
+	tc2.closeNoWait()
+
+	api.AppPasswordRemove(ctxbg, "mjl", added.ID)
+	tc2 = startArgs(t, false, false, true, true, false, "mjl")
+	tc2.transactf("no", "authenticate plain %s", plainAuth("mjl@mox.example", added.Value))
+	tc2.closeNoWait()
 }
