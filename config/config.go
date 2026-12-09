@@ -105,7 +105,7 @@ type Identity struct {
 type IdentityClient struct {
 	Name       string   `sconf-doc:"Name of the app, shown as the client of its sign-ins in the login history."`
 	SecretHash string   `sconf-doc:"Bcrypt hash of the client secret, which the app sends with HTTP basic authentication to the token and revoke endpoints."`
-	Origins    []string `sconf:"optional" sconf-doc:"Web origins of the app, each https://host or https://host:port, for passkeys (WebAuthn). The app sends the origin and relying party id of a passkey ceremony; the origin must be one of these, the relying party id its host or a parent domain of it."`
+	Origins    []string `sconf:"optional" sconf-doc:"Web origins of the app, each https://host or https://host:port (http only for localhost, during development), for passkeys (WebAuthn). The app sends the origin and relying party id of a passkey ceremony; the origin must be one of these, the relying party id its host or a parent domain of it."`
 }
 
 // InitialMailboxes are mailboxes created for a new account.

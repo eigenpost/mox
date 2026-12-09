@@ -859,10 +859,10 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# authentication to the token and revoke endpoints.
 				SecretHash:
 
-				# Web origins of the app, each https://host or https://host:port, for passkeys
-				# (WebAuthn). The app sends the origin and relying party id of a passkey ceremony;
-				# the origin must be one of these, the relying party id its host or a parent
-				# domain of it. (optional)
+				# Web origins of the app, each https://host or https://host:port (http only for
+				# localhost, during development), for passkeys (WebAuthn). The app sends the
+				# origin and relying party id of a passkey ceremony; the origin must be one of
+				# these, the relying party id its host or a parent domain of it. (optional)
 				Origins:
 					-
 

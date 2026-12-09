@@ -22,14 +22,20 @@ func IdentityClientIDValid(id string) bool {
 }
 
 // ParseWebOrigin parses a web origin of an identity client: https, a host and an
-// optional port, nothing else. It returns the origin in canonical form, lower
-// case.
+// optional port, nothing else. Plain http is accepted only for the host localhost,
+// which browsers treat as secure for passkeys and which only the machine itself
+// reaches, for trying an app during development. It returns the origin in
+// canonical form, lower case.
 func ParseWebOrigin(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil {
 		return "", err
 	}
-	if !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || strings.HasSuffix(s, "?") || strings.HasSuffix(s, "#") {
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && !(scheme == "http" && strings.EqualFold(u.Hostname(), "localhost")) {
+		return "", errors.New("must be https://host or https://host:port")
+	}
+	if u.Host == "" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || strings.HasSuffix(s, "?") || strings.HasSuffix(s, "#") {
 		return "", errors.New("must be https://host or https://host:port")
 	}
 	if p := u.Port(); p != "" {
@@ -37,7 +43,7 @@ func ParseWebOrigin(s string) (string, error) {
 			return "", errors.New("bad port")
 		}
 	}
-	return "https://" + strings.ToLower(u.Host), nil
+	return scheme + "://" + strings.ToLower(u.Host), nil
 }
 
 // SecondFactorRequired returns whether the account must use a second factor: its
