@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 
+	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/store"
 )
@@ -246,6 +247,39 @@ func expectAlert(t *testing.T, account, subject string) {
 	t.Helper()
 	if l := inboxSubjects(t, account); !slices.Contains(l, strings.ToLower(subject)) {
 		t.Fatalf("no alert %q for %s, inbox has %v", subject, account, l)
+	}
+}
+
+// expectAlertFrom checks the alert's From header too.
+func expectAlertFrom(t *testing.T, account, subject, from string) {
+	t.Helper()
+	expectAlert(t, account, subject)
+	acc, err := store.OpenAccount(log, account, false)
+	tcheck(t, err, "open account")
+	defer acc.Close()
+	var froms []string
+	err = acc.DB.Read(ctxbg, func(tx *bstore.Tx) error {
+		return bstore.QueryTx[store.Message](tx).FilterEqual("Expunged", false).ForEach(func(m store.Message) error {
+			if !strings.EqualFold(m.SubjectBase, subject) {
+				return nil
+			}
+			msgr := acc.MessageReader(m)
+			defer msgr.Close()
+			p, err := message.Parse(log.Logger, false, msgr)
+			if err != nil {
+				return err
+			}
+			h, err := p.Header()
+			if err != nil {
+				return err
+			}
+			froms = append(froms, h.Get("From"))
+			return nil
+		})
+	})
+	tcheck(t, err, "read alerts")
+	if !slices.Contains(froms, from) {
+		t.Fatalf("alert %q from %v, want %s", subject, froms, from)
 	}
 }
 
@@ -627,9 +661,14 @@ func TestPasskey(t *testing.T) {
 	r = c.post("/identity/factors/passkey/begin", "access_token", access, "rp_id", "example.org", "origin", testOrigin)
 	r = c.post("/identity/factors/passkey/finish", "access_token", access, "enroll_token", r.str("enroll_token"), "credential", ak.create(r.body["options"], testOrigin), "origin", testOrigin, "name", "Laptop")
 	expectStatus(t, r, http.StatusCreated)
-	if r.str("type") != "passkey" || r.body["recovery_codes"] == nil {
+	// A passkey makes no recovery codes.
+	if r.str("type") != "passkey" || r.body["recovery_codes"] != nil {
 		t.Fatalf("finish %v", r.body)
 	}
+	if n, err := store.RecoveryCodesLeft(ctxbg, "alice"); err != nil || n != 0 {
+		t.Fatalf("recovery codes left %d %v", n, err)
+	}
+	expectAlertFrom(t, "alice", "Second factor added", `"Eigenpost" <noreply@`+mox.Conf.Static.HostnameDomain.ASCII+`>`)
 	// The same credential again: refused, and excluded in the options.
 	r = c.post("/identity/factors/passkey/begin", "access_token", access, "rp_id", "example.org", "origin", testOrigin)
 	if ex, _ := options(t, r.body["options"])["excludeCredentials"].([]any); len(ex) != 1 {
@@ -650,7 +689,8 @@ func TestPasskey(t *testing.T) {
 	}
 	r = password()
 	expectErr(t, r, http.StatusUnauthorized, "factor_required", "")
-	if f, _ := r.body["factors"].([]any); len(f) != 2 || f[0] != "passkey" || f[1] != "recovery" {
+	// Without recovery codes, none is offered.
+	if f, _ := r.body["factors"].([]any); len(f) != 1 || f[0] != "passkey" {
 		t.Fatalf("factors %v", r.body)
 	}
 	if allow, _ := options(t, r.body["passkey_options"])["allowCredentials"].([]any); len(allow) != 1 {
@@ -664,11 +704,12 @@ func TestPasskey(t *testing.T) {
 	if !slices.Equal(claims.AMR, []string{"pwd", "hwk"}) {
 		t.Fatalf("amr %v", claims.AMR)
 	}
-	// A relying party the client doesn't allow, with the password: the sign-in goes
-	// on without a passkey, the recovery code still offered.
+	// A relying party the client doesn't allow, with the password: no passkey is
+	// offered, and with only a passkey and no recovery codes nothing is left, which
+	// the client tells the person.
 	r = c.post("/identity/token", "grant_type", "password", "username", "alice@example.org", "password", testPassword, "rp_id", "other.org", "origin", testOrigin)
 	expectErr(t, r, http.StatusUnauthorized, "factor_required", "")
-	if f, _ := r.body["factors"].([]any); len(f) != 1 || f[0] != "recovery" || r.body["passkey_options"] != nil {
+	if f, ok := r.body["factors"].([]any); !ok || len(f) != 0 || r.body["passkey_options"] != nil {
 		t.Fatalf("factors without a passkey: %v", r.body)
 	}
 	// And a wrong password with it is still just a wrong password.
@@ -767,6 +808,20 @@ func TestPasskey(t *testing.T) {
 	tcheck(t, err, "passkey")
 	if f.SignCount != 8 || !slices.Equal(f.Transports, []string{"internal"}) {
 		t.Fatalf("stored passkey %#v", f)
+	}
+
+	// An authenticator app added later comes with recovery codes, as the account has
+	// none; a second one doesn't replace them.
+	_, r = enrollTOTP(t, c, access, "Phone")
+	if codes, _ := r.body["recovery_codes"].([]any); len(codes) != 10 {
+		t.Fatalf("recovery codes with the first app: %v", r.body)
+	}
+	_, r = enrollTOTP(t, c, access, "Tablet")
+	if r.body["recovery_codes"] != nil {
+		t.Fatalf("recovery codes with the second app: %v", r.body)
+	}
+	if n, err := store.RecoveryCodesLeft(ctxbg, "alice"); err != nil || n != 10 {
+		t.Fatalf("recovery codes left %d %v", n, err)
 	}
 }
 

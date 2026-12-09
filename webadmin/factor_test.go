@@ -43,9 +43,9 @@ func TestAdminFactors(t *testing.T) {
 	tneedErrorCode(t, "user:error", func() { api.FactorsReset(ctxbg, "bogus") })
 	tcompare(t, len(api.Factors(ctxbg, "mjl")), 0)
 
-	_, _, err = store.FactorAdd(ctxbg, store.Factor{AccountName: "mjl", Type: store.FactorTOTP, Name: "Phone", TOTPSealed: []byte("x")}, []string{store.RecoveryCodeHash("ABCDEFGHIJKLMNOP")})
+	_, _, _, err = store.FactorAdd(ctxbg, store.Factor{AccountName: "mjl", Type: store.FactorTOTP, Name: "Phone", TOTPSealed: []byte("x")}, []string{store.RecoveryCodeHash("ABCDEFGHIJKLMNOP")})
 	tcheck(t, err, "add factor")
-	_, _, err = store.FactorAdd(ctxbg, store.Factor{AccountName: "mjl", Type: store.FactorPasskey, Name: "Laptop", CredentialID: "abc", PublicKey: []byte("k")}, nil)
+	_, _, _, err = store.FactorAdd(ctxbg, store.Factor{AccountName: "mjl", Type: store.FactorPasskey, Name: "Laptop", CredentialID: "abc", PublicKey: []byte("k")}, nil)
 	tcheck(t, err, "add factor")
 	_, _, err = store.AppPasswordCreate(ctxbg, "mjl", "phone", store.AppPasswordMail)
 	tcheck(t, err, "create app password")

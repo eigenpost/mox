@@ -51,8 +51,8 @@ func AccountAddress(conf config.Account) string {
 	return ""
 }
 
-// Alert delivers a security notice into the Inbox of the account, from the
-// postmaster of its domain, without going through SMTP. Only with the identity
+// Alert delivers a security notice into the Inbox of the account, from noreply at
+// the server's host name, without going through SMTP. Only with the identity
 // service configured: it is where the events come from. Failures are logged, the
 // event itself has already happened.
 //
@@ -74,7 +74,9 @@ func alert(log mlog.Log, accountName string, a AlertMessage) error {
 	if a.When.IsZero() {
 		a.When = time.Now()
 	}
-	from := smtp.NewAddress("postmaster", conf.DNSDomain).String()
+	// From an address nobody replies to, on the server's own host name, so it never
+	// is a person's address on one of the server's domains.
+	from := smtp.NewAddress("noreply", mox.Conf.Static.HostnameDomain).String()
 	to := AccountAddress(conf)
 
 	var b strings.Builder
@@ -90,7 +92,7 @@ func alert(log mlog.Log, accountName string, a AlertMessage) error {
 	body := strings.ReplaceAll(b.String(), "\n", "\r\n")
 
 	var h strings.Builder
-	h.WriteString("From: <" + from + ">\r\n")
+	h.WriteString("From: \"Eigenpost\" <" + from + ">\r\n")
 	if to != "" {
 		h.WriteString("To: <" + to + ">\r\n")
 	}

@@ -185,11 +185,13 @@ func recoveryReplace(tx *bstore.Tx, accountName string, hashes []string) error {
 	return nil
 }
 
-// FactorAdd adds a factor to an account. If it is the account's first factor,
-// its recovery codes are replaced by firstRecovery (hashes), and first is set.
-func FactorAdd(ctx context.Context, f Factor, firstRecovery []string) (rf Factor, first bool, rerr error) {
+// FactorAdd adds a factor to an account; first is set if it is the account's
+// first factor. If the account has no unused recovery codes, they are replaced by
+// recovery (hashes), when given, and codesAdded is set. An authenticator app comes
+// with recovery codes, as people expect; a passkey doesn't, and passes none.
+func FactorAdd(ctx context.Context, f Factor, recovery []string) (rf Factor, first, codesAdded bool, rerr error) {
 	if err := CheckFactorName(f.Name); err != nil {
-		return Factor{}, false, err
+		return Factor{}, false, false, err
 	}
 	f.ID = 0
 	if f.Created.IsZero() {
@@ -209,17 +211,24 @@ func FactorAdd(ctx context.Context, f Factor, firstRecovery []string) (rf Factor
 			return fmt.Errorf("looking up factors: %v", err)
 		}
 		first = !exists
-		if first {
-			if err := recoveryReplace(tx, f.AccountName, firstRecovery); err != nil {
-				return err
+		if len(recovery) > 0 {
+			left, err := bstore.QueryTx[RecoveryCode](tx).FilterNonzero(RecoveryCode{AccountName: f.AccountName}).FilterFn(func(rc RecoveryCode) bool { return rc.Used.IsZero() }).Exists()
+			if err != nil {
+				return fmt.Errorf("looking up recovery codes: %v", err)
+			}
+			if !left {
+				if err := recoveryReplace(tx, f.AccountName, recovery); err != nil {
+					return err
+				}
+				codesAdded = true
 			}
 		}
 		return tx.Insert(&f)
 	})
 	if err != nil {
-		return Factor{}, false, err
+		return Factor{}, false, false, err
 	}
-	return f, first, nil
+	return f, first, codesAdded, nil
 }
 
 // FactorImport adds a factor made elsewhere with its recovery codes (hashes),

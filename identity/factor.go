@@ -113,16 +113,21 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 			Device:  t.ClientName,
 		})
 	}
-	// added stores a new factor, gives the account recovery codes if it is the
-	// first, and lets a session in which the first factor was set up count as signed
-	// in with it.
+	// added stores a new factor and lets a session in which the first factor was set
+	// up count as signed in with it. An authenticator app gives the account recovery
+	// codes when it has none left; a passkey gives none: people don't expect codes
+	// with a passkey, and can make them any time.
 	added := func(f store.Factor, amr string) {
-		codes, hashes, err := newRecoveryCodes()
-		if err != nil {
-			serverError(err, "making recovery codes")
-			return
+		var codes, hashes []string
+		if f.Type == store.FactorTOTP {
+			var err error
+			codes, hashes, err = newRecoveryCodes()
+			if err != nil {
+				serverError(err, "making recovery codes")
+				return
+			}
 		}
-		f, first, err := store.FactorAdd(ctx, f, hashes)
+		f, first, codesAdded, err := store.FactorAdd(ctx, f, hashes)
 		if errors.Is(err, store.ErrCredentialID) {
 			writeError(log, w, http.StatusBadRequest, "invalid_credential", "")
 			return
@@ -131,8 +136,10 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 			return
 		}
 		resp := factorToJSON(f.Info())
-		if first {
+		if codesAdded {
 			resp.RecoveryCodes = codes
+		}
+		if first {
 			if err := store.IdentitySessionAMRAdd(ctx, t.SessionID, amr); err != nil && !errors.Is(err, store.ErrIdentitySessionUnknown) {
 				log.Errorx("adding sign-in method to session", err)
 			}
