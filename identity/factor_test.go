@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/mox-"
+	"github.com/mjl-/mox/moxio"
 	"github.com/mjl-/mox/store"
 )
 
@@ -283,6 +285,37 @@ func expectAlertFrom(t *testing.T, account, subject, from string) {
 	}
 }
 
+// expectAlertSays checks that an alert's text holds want.
+func expectAlertSays(t *testing.T, account, subject, want string) {
+	t.Helper()
+	acc, err := store.OpenAccount(log, account, false)
+	tcheck(t, err, "open account")
+	defer acc.Close()
+	var texts []string
+	err = acc.DB.Read(ctxbg, func(tx *bstore.Tx) error {
+		return bstore.QueryTx[store.Message](tx).FilterEqual("Expunged", false).ForEach(func(m store.Message) error {
+			if !strings.EqualFold(m.SubjectBase, subject) {
+				return nil
+			}
+			msgr := acc.MessageReader(m)
+			defer msgr.Close()
+			buf, err := io.ReadAll(&moxio.AtReader{R: msgr})
+			if err != nil {
+				return err
+			}
+			texts = append(texts, string(buf))
+			return nil
+		})
+	})
+	tcheck(t, err, "read alerts")
+	for _, s := range texts {
+		if strings.Contains(s, want) {
+			return
+		}
+	}
+	t.Fatalf("no alert %q saying %q, have %q", subject, want, texts)
+}
+
 func TestFactorTOTPFlow(t *testing.T) {
 	defer setup(t)()
 	c := newTClient(t)
@@ -349,6 +382,8 @@ func TestFactorTOTPFlow(t *testing.T) {
 	// Single use.
 	expectErr(t, c.post("/identity/factors/totp/finish", "access_token", access, "enroll_token", enroll, "code", totpCode(secret, step), "name", "Phone"), http.StatusBadRequest, "invalid_request", "")
 	expectAlert(t, "alice", "Second factor added")
+	// The alert names the device the session signed in from.
+	expectAlertSays(t, "alice", "Second factor added", "Device: Firefox")
 
 	// A second one: no new recovery codes.
 	secret2, r := enrollTOTP(t, c, access, "Tablet")

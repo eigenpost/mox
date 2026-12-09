@@ -110,7 +110,7 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 			Subject: subject,
 			What:    what,
 			Address: requestAddress(log, h.forwarded, r),
-			Device:  t.ClientName,
+			Device:  sessionDevice(ctx, t),
 		})
 	}
 	// added stores a new factor and lets a session in which the first factor was set

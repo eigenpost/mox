@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -128,7 +129,7 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 			return
 		}
 		log.Info("app password created", slog.String("account", accName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)))
-		store.AppPasswordCreatedAlert(log, accName, ap, false, requestAddress(log, h.forwarded, r), t.ClientName)
+		store.AppPasswordCreatedAlert(log, accName, ap, false, requestAddress(log, h.forwarded, r), sessionDevice(r.Context(), t))
 		v := appPasswordJSON(ap)
 		v.Password = value
 		writeJSON(log, w, http.StatusCreated, v)
@@ -158,6 +159,16 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 
 // requestAddress returns the visitor's address of a request to the factor or app
 // password endpoints, for alerts: client_ip from a trusted proxy, else the peer.
+// sessionDevice names the device of the session t belongs to, as it was when
+// the person signed in, for an alert about what they did there. Without one,
+// the app's name.
+func sessionDevice(ctx context.Context, t Token) string {
+	if s, err := store.IdentitySessionGet(ctx, t.SessionID); err == nil && s.UserAgent != "" {
+		return s.UserAgent
+	}
+	return t.ClientName
+}
+
 func requestAddress(log mlog.Log, forwarded bool, r *http.Request) string {
 	peer := webauth.RemoteIP(log, forwarded, r)
 	if peer == nil {
