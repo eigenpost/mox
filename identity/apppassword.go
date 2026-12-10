@@ -12,6 +12,7 @@ import (
 
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
+	"github.com/mjl-/mox/smtp"
 	"github.com/mjl-/mox/store"
 	"github.com/mjl-/mox/webauth"
 )
@@ -80,8 +81,8 @@ func (h handler) personToken(log mlog.Log, w http.ResponseWriter, r *http.Reques
 	return clientID, t, true
 }
 
-// appPasswords serves the person's own app passwords: op is list, create or
-// remove. A token for setting up a second factor can't be used here. While the
+// appPasswords serves the person's own app passwords: op is list, create,
+// profile or remove. A token for setting up a second factor can't be used here. While the
 // account's domain requires a second factor, creating one needs a token of a
 // sign-in with one.
 func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Request, op string) {
@@ -134,6 +135,9 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 		v.Password = value
 		writeJSON(log, w, http.StatusCreated, v)
 
+	case "profile":
+		h.appPasswordProfile(log, w, r, t)
+
 	case "remove":
 		id, err := strconv.ParseInt(r.PostForm.Get("id"), 10, 64)
 		if err != nil || id <= 0 {
@@ -179,4 +183,80 @@ func requestAddress(log mlog.Log, forwarded bool, r *http.Request) string {
 		return ""
 	}
 	return ip.String()
+}
+
+// appPasswordProfile makes an app password as create does, and answers it inside
+// a device profile instead of on its own: the person's app hands the profile to
+// the device, which installs it with nothing typed. Everything that can be
+// refused is checked before the app password exists; one made for a profile that
+// then can't be built is removed again.
+func (h handler) appPasswordProfile(log mlog.Log, w http.ResponseWriter, r *http.Request, t Token) {
+	accName := t.Subject
+	if mox.Conf.SecondFactorRequired(accName) && !slices.ContainsFunc(t.AMR, func(m string) bool { return m != "pwd" }) {
+		writeError(log, w, http.StatusForbidden, "factor_required", "")
+		return
+	}
+	name := r.PostForm.Get("name")
+	scope := store.AppPasswordScope(r.PostForm.Get("scope"))
+	fullName := r.PostForm.Get("fullName")
+	if len(fullName) > 256 {
+		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
+		return
+	}
+	addr, err := smtp.ParseAddress(t.Email)
+	if err != nil {
+		log.Errorx("parsing address of access token", err, slog.String("account", accName))
+		writeError(log, w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+	srv, err := servers(addr, accName)
+	if err != nil {
+		log.Errorx("finding client settings for device profile", err, slog.String("account", accName))
+		writeError(log, w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+	mail, calendar := profileScope(scope)
+	if !mail && srv.CalDAV == nil {
+		// A calendar-only profile with no calendars would set up nothing.
+		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
+		return
+	}
+
+	value, ap, err := store.AppPasswordCreate(r.Context(), accName, name, scope)
+	if errors.Is(err, store.ErrAppPasswordName) || errors.Is(err, store.ErrAppPasswordScope) {
+		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
+		return
+	} else if errors.Is(err, store.ErrAppPasswordExists) {
+		writeError(log, w, http.StatusConflict, "exists", "")
+		return
+	} else if err != nil {
+		log.Errorx("creating app password", err)
+		writeError(log, w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+
+	profile, signed, err := makeProfile(deviceProfile{
+		Address:  addr.String(),
+		FullName: fullName,
+		Password: value,
+		ID:       ap.ID,
+		Mail:     mail,
+		Calendar: calendar,
+	}, srv, accName, time.Now())
+	if err != nil {
+		log.Errorx("making device profile", err, slog.String("account", accName))
+		if xerr := store.AppPasswordRemove(context.WithoutCancel(r.Context()), accName, ap.ID); xerr != nil {
+			log.Errorx("removing app password of failed device profile", xerr, slog.String("account", accName), slog.Int64("id", ap.ID))
+		}
+		writeError(log, w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+
+	log.Info("app password created for a device profile", slog.String("account", accName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)), slog.Bool("signed", signed))
+	store.AppPasswordCreatedAlert(log, accName, ap, false, requestAddress(log, h.forwarded, r), sessionDevice(r.Context(), t))
+	writeJSON(log, w, http.StatusCreated, struct {
+		appPassword
+		Profile []byte `json:"profile"` // Base64, as JSON encodes bytes.
+		Signed  bool   `json:"signed"`
+	}{appPasswordJSON(ap), profile, signed})
 }

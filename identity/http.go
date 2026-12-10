@@ -76,7 +76,7 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.resetCheck(log, w, r)
-	case "app-passwords/list", "app-passwords/create", "app-passwords/remove":
+	case "app-passwords/list", "app-passwords/create", "app-passwords/profile", "app-passwords/remove":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			http.Error(w, "405 - method not allowed", http.StatusMethodNotAllowed)

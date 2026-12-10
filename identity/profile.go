@@ -1,0 +1,279 @@
+package identity
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/xml"
+	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mjl-/mox/admin"
+	"github.com/mjl-/mox/config"
+	"github.com/mjl-/mox/dns"
+	"github.com/mjl-/mox/mox-"
+	"github.com/mjl-/mox/smtp"
+	"github.com/mjl-/mox/store"
+)
+
+// A device profile sets up Apple's Mail and Calendar for one device in one install:
+// the servers as the domain's client settings give them, the address, and an app
+// password made for that device, so the person types nothing. It holds a password,
+// so it is made only on request of a signed-in person, handed to their app once,
+// and signed so the device shows whose it is.
+
+// deviceProfile is what goes into a profile.
+type deviceProfile struct {
+	Address  string // The account address the person signed in with, the user name.
+	FullName string
+	Password string // The new app password.
+	ID       int64  // The app password's id: each device's profile is its own.
+	Mail     bool
+	Calendar bool
+}
+
+// profileServers are the public servers a device reaches for the domain.
+type profileServers struct {
+	Mail      admin.ClientConfig
+	CalDAV    *url.URL // Nil without CalDAV over HTTPS.
+	Principal string   // Path of the account's principal.
+	Host      dns.Domain
+}
+
+// servers finds where devices reach the account's domain: the client settings
+// host and the public listener's ports, as autoconfig gives them, and CalDAV at
+// the same host when a listener serves it over HTTPS.
+func servers(addr smtp.Address, accountName string) (profileServers, error) {
+	cc, err := admin.ClientConfigDomain(addr.Domain)
+	if err != nil {
+		return profileServers{}, err
+	}
+	s := profileServers{Mail: cc, Host: cc.IMAP.Host}
+	for _, name := range slices.Sorted(maps.Keys(mox.Conf.Static.Listeners)) {
+		l := mox.Conf.Static.Listeners[name]
+		if !l.CalDAVHTTPS.Enabled {
+			continue
+		}
+		path := l.CalDAVHTTPS.Path
+		if path == "" {
+			path = "/dav/cal/"
+		}
+		u := &url.URL{Scheme: "https", Host: s.Host.ASCII, Path: path}
+		if port := config.Port(l.CalDAVHTTPS.Port, 443); port != 443 {
+			u.Host += ":" + strconv.Itoa(port)
+		}
+		s.CalDAV = u
+		s.Principal = path + url.PathEscape(accountName) + "/"
+		break
+	}
+	return s, nil
+}
+
+// signingCert returns the certificate chain and key a public listener serves for
+// host, as a device connecting there would get them, or false when none matches:
+// the profile then goes unsigned.
+func signingCert(host dns.Domain) ([][]byte, crypto.Signer, bool) {
+	for _, name := range slices.Sorted(maps.Keys(mox.Conf.Static.Listeners)) {
+		l := mox.Conf.Static.Listeners[name]
+		if l.TLS == nil || l.TLS.Config == nil || !(l.IMAPS.Enabled || l.Submissions.Enabled) {
+			continue
+		}
+		var cert *tls.Certificate
+		if get := l.TLS.Config.GetCertificate; get != nil {
+			c, err := get(&tls.ClientHelloInfo{ServerName: host.ASCII})
+			if err == nil {
+				cert = c
+			}
+		} else {
+			for i := range l.TLS.Config.Certificates {
+				c := &l.TLS.Config.Certificates[i]
+				if len(c.Certificate) == 0 {
+					continue
+				}
+				leaf, err := x509.ParseCertificate(c.Certificate[0])
+				if err == nil && leaf.VerifyHostname(host.ASCII) == nil {
+					cert = c
+					break
+				}
+			}
+		}
+		if cert == nil || len(cert.Certificate) == 0 {
+			continue
+		}
+		key, ok := cert.PrivateKey.(crypto.Signer)
+		if !ok {
+			continue
+		}
+		return cert.Certificate, key, true
+	}
+	return nil, nil, false
+}
+
+// plist values, encoded as Apple's property list XML.
+type plistDict []plistPair
+
+type plistPair struct {
+	Key   string
+	Value any // string, int, bool, plistDict or []plistDict.
+}
+
+func (d plistDict) write(b *bytes.Buffer) {
+	b.WriteString("<dict>\n")
+	for _, p := range d {
+		b.WriteString("<key>")
+		xml.EscapeText(b, []byte(p.Key))
+		b.WriteString("</key>\n")
+		switch v := p.Value.(type) {
+		case string:
+			b.WriteString("<string>")
+			xml.EscapeText(b, []byte(v))
+			b.WriteString("</string>\n")
+		case int:
+			fmt.Fprintf(b, "<integer>%d</integer>\n", v)
+		case bool:
+			if v {
+				b.WriteString("<true/>\n")
+			} else {
+				b.WriteString("<false/>\n")
+			}
+		case []plistDict:
+			b.WriteString("<array>\n")
+			for _, e := range v {
+				e.write(b)
+			}
+			b.WriteString("</array>\n")
+		default:
+			panic(fmt.Sprintf("plist value of type %T", v))
+		}
+	}
+	b.WriteString("</dict>\n")
+}
+
+// profileUUID derives the profile's UUIDs from the account and the app password,
+// so the same device's profile installed again replaces itself, and another
+// device's profile is its own.
+func profileUUID(account string, id int64, part string) string {
+	mac := hmac.New(sha256.New, []byte("eigenpost-device-profile"))
+	fmt.Fprintf(mac, "%s\n%d\n%s", account, id, part)
+	s := mac.Sum(nil)
+	return fmt.Sprintf("%X-%X-%X-%X-%X", s[0:4], s[4:6], s[6:8], s[8:10], s[10:16])
+}
+
+// buildProfile returns the profile's property list.
+func buildProfile(p deviceProfile, s profileServers, accountName string) ([]byte, error) {
+	addr, err := smtp.ParseAddress(p.Address)
+	if err != nil {
+		return nil, fmt.Errorf("parsing address: %v", err)
+	}
+	labels := strings.Split(addr.Domain.ASCII, ".")
+	slices.Reverse(labels)
+	identifier := strings.Join(labels, ".") + ".eigenpost.device." + strconv.FormatInt(p.ID, 10)
+
+	var payloads []plistDict
+	if p.Mail {
+		m := s.Mail
+		payloads = append(payloads, plistDict{
+			{"EmailAccountDescription", p.Address},
+			{"EmailAccountName", p.FullName},
+			{"EmailAccountType", "EmailTypeIMAP"},
+			{"EmailAddress", p.Address},
+			{"IncomingMailServerAuthentication", "EmailAuthPassword"},
+			{"IncomingMailServerHostName", m.IMAP.Host.ASCII},
+			{"IncomingMailServerPortNumber", m.IMAP.Port},
+			{"IncomingMailServerUseSSL", m.IMAP.TLSMode == admin.TLSModeImmediate},
+			{"IncomingMailServerUsername", p.Address},
+			{"IncomingPassword", p.Password},
+			{"OutgoingMailServerAuthentication", "EmailAuthPassword"},
+			{"OutgoingMailServerHostName", m.Submission.Host.ASCII},
+			{"OutgoingMailServerPortNumber", m.Submission.Port},
+			{"OutgoingMailServerUseSSL", m.Submission.TLSMode == admin.TLSModeImmediate},
+			{"OutgoingMailServerUsername", p.Address},
+			{"OutgoingPassword", p.Password},
+			{"OutgoingPasswordSameAsIncomingPassword", true},
+			{"PayloadDisplayName", "Mail"},
+			{"PayloadIdentifier", identifier + ".mail"},
+			{"PayloadType", "com.apple.mail.managed"},
+			{"PayloadUUID", profileUUID(accountName, p.ID, "mail")},
+			{"PayloadVersion", 1},
+		})
+	}
+	if p.Calendar && s.CalDAV != nil {
+		port := 443
+		if ps := s.CalDAV.Port(); ps != "" {
+			port, _ = strconv.Atoi(ps)
+		}
+		principal := s.CalDAV.ResolveReference(&url.URL{Path: s.Principal}).String()
+		payloads = append(payloads, plistDict{
+			{"CalDAVAccountDescription", p.Address},
+			{"CalDAVHostName", s.CalDAV.Hostname()},
+			{"CalDAVPassword", p.Password},
+			{"CalDAVPort", port},
+			{"CalDAVPrincipalURL", principal},
+			{"CalDAVUseSSL", true},
+			{"CalDAVUsername", p.Address},
+			{"PayloadDisplayName", "Calendar"},
+			{"PayloadIdentifier", identifier + ".calendar"},
+			{"PayloadType", "com.apple.caldav.account"},
+			{"PayloadUUID", profileUUID(accountName, p.ID, "calendar")},
+			{"PayloadVersion", 1},
+		})
+	}
+	if len(payloads) == 0 {
+		return nil, fmt.Errorf("nothing to set up")
+	}
+
+	var b bytes.Buffer
+	b.WriteString(xml.Header)
+	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
+	b.WriteString(`<plist version="1.0">` + "\n")
+	plistDict{
+		{"PayloadContent", payloads},
+		{"PayloadDisplayName", p.Address},
+		{"PayloadIdentifier", identifier},
+		{"PayloadOrganization", addr.Domain.ASCII},
+		{"PayloadRemovalDisallowed", false},
+		{"PayloadType", "Configuration"},
+		{"PayloadUUID", profileUUID(accountName, p.ID, "profile")},
+		{"PayloadVersion", 1},
+	}.write(&b)
+	b.WriteString("</plist>\n")
+	return b.Bytes(), nil
+}
+
+// makeProfile builds the profile and signs it when a listener has a certificate
+// for the mail host. signed is false for an unsigned profile.
+func makeProfile(p deviceProfile, s profileServers, accountName string, now time.Time) (profile []byte, signed bool, rerr error) {
+	plist, err := buildProfile(p, s, accountName)
+	if err != nil {
+		return nil, false, err
+	}
+	chain, key, ok := signingCert(s.Host)
+	if !ok {
+		return plist, false, nil
+	}
+	der, err := signCMS(plist, chain, key, now)
+	if err != nil {
+		return nil, false, fmt.Errorf("signing profile: %v", err)
+	}
+	return der, true, nil
+}
+
+// profileScope says what a profile for an app password of scope sets up.
+func profileScope(scope store.AppPasswordScope) (mail, calendar bool) {
+	switch scope {
+	case store.AppPasswordMail:
+		return true, false
+	case store.AppPasswordCalendar:
+		return false, true
+	default:
+		return true, true
+	}
+}
