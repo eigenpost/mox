@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/xml"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/url"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"github.com/mjl-/mox/admin"
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dns"
+	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/smtp"
 	"github.com/mjl-/mox/store"
@@ -79,20 +82,27 @@ func servers(addr smtp.Address, accountName string) (profileServers, error) {
 
 // signingCert returns the certificate chain and key a public listener serves for
 // host, as a device connecting there would get them, or false when none matches:
-// the profile then goes unsigned.
-func signingCert(host dns.Domain) ([][]byte, crypto.Signer, bool) {
+// the profile then goes unsigned. Certificates from ACME come from its cache, so
+// none is ever requested here.
+func signingCert(ctx context.Context, log mlog.Log, host dns.Domain) ([][]byte, crypto.Signer, bool) {
 	for _, name := range slices.Sorted(maps.Keys(mox.Conf.Static.Listeners)) {
 		l := mox.Conf.Static.Listeners[name]
-		if l.TLS == nil || l.TLS.Config == nil || !(l.IMAPS.Enabled || l.Submissions.Enabled) {
+		if l.TLS == nil || !(l.IMAPS.Enabled || l.Submissions.Enabled) {
 			continue
 		}
 		var cert *tls.Certificate
-		if get := l.TLS.Config.GetCertificate; get != nil {
-			c, err := get(&tls.ClientHelloInfo{ServerName: host.ASCII})
-			if err == nil {
-				cert = c
+		if l.TLS.ACME != "" {
+			acme, ok := mox.Conf.Static.ACME[l.TLS.ACME]
+			if !ok || acme.Manager == nil {
+				continue
 			}
-		} else {
+			c, err := acme.Manager.CachedCertificate(ctx, host)
+			if err != nil {
+				log.Errorx("reading acme certificate for signing a device profile", err, slog.String("host", host.ASCII))
+				continue
+			}
+			cert = c
+		} else if l.TLS.Config != nil {
 			for i := range l.TLS.Config.Certificates {
 				c := &l.TLS.Config.Certificates[i]
 				if len(c.Certificate) == 0 {
@@ -250,12 +260,12 @@ func buildProfile(p deviceProfile, s profileServers, accountName string) ([]byte
 
 // makeProfile builds the profile and signs it when a listener has a certificate
 // for the mail host. signed is false for an unsigned profile.
-func makeProfile(p deviceProfile, s profileServers, accountName string, now time.Time) (profile []byte, signed bool, rerr error) {
+func makeProfile(ctx context.Context, log mlog.Log, p deviceProfile, s profileServers, accountName string, now time.Time) (profile []byte, signed bool, rerr error) {
 	plist, err := buildProfile(p, s, accountName)
 	if err != nil {
 		return nil, false, err
 	}
-	chain, key, ok := signingCert(s.Host)
+	chain, key, ok := signingCert(ctx, log, s.Host)
 	if !ok {
 		return plist, false, nil
 	}

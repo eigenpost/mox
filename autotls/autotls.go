@@ -317,6 +317,65 @@ func (m *Manager) CertAvailable(ctx context.Context, log mlog.Log, host dns.Doma
 	return true, nil
 }
 
+// CachedCertificate returns the certificate already obtained for host, read from
+// the cache, for use outside a TLS handshake, such as signing with it. It never
+// requests one: nil without error means none is cached or it isn't valid now.
+func (m *Manager) CachedCertificate(ctx context.Context, host dns.Domain) (*tls.Certificate, error) {
+	data, err := m.Manager.Cache.Get(ctx, host.ASCII) // Would be "+rsa" for rsa keys.
+	if errors.Is(err, autocert.ErrCacheMiss) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("getting certificate from cache: %v", err)
+	}
+
+	// The cached keycert is of the form: private key, leaf certificate, intermediate certificates...
+	privb, rem := pem.Decode(data)
+	if privb == nil {
+		return nil, fmt.Errorf("missing private key in cached keycert file")
+	}
+	var key crypto.Signer
+	switch privb.Type {
+	case "EC PRIVATE KEY":
+		key, err = x509.ParseECPrivateKey(privb.Bytes)
+	case "RSA PRIVATE KEY":
+		key, err = x509.ParsePKCS1PrivateKey(privb.Bytes)
+	default:
+		var k any
+		k, err = x509.ParsePKCS8PrivateKey(privb.Bytes)
+		if err == nil {
+			var ok bool
+			if key, ok = k.(crypto.Signer); !ok {
+				err = fmt.Errorf("private key of type %T cannot sign", k)
+			}
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("parsing private key from cached keycert file: %v", err)
+	}
+	var chain [][]byte
+	for {
+		var b *pem.Block
+		b, rem = pem.Decode(rem)
+		if b == nil {
+			break
+		} else if b.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("pem block %q in cached keycert file, expected CERTIFICATE", b.Type)
+		}
+		chain = append(chain, b.Bytes)
+	}
+	if len(chain) == 0 {
+		return nil, fmt.Errorf("missing certificate in cached keycert file")
+	}
+	leaf, err := x509.ParseCertificate(chain[0])
+	if err != nil {
+		return nil, fmt.Errorf("parsing certificate from cached keycert file: %v", err)
+	}
+	if time.Until(leaf.NotBefore) > 0 || time.Since(leaf.NotAfter) > 0 {
+		return nil, nil
+	}
+	return &tls.Certificate{Certificate: chain, PrivateKey: key, Leaf: leaf}, nil
+}
+
 // SetAllowedHostnames sets a new list of allowed hostnames for automatic TLS.
 // After setting the host names, a goroutine is start to check that new host names
 // are fully served by publicIPs (only if non-empty and there is no unspecified

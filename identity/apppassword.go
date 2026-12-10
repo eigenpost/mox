@@ -235,7 +235,19 @@ func (h handler) appPasswordProfile(log mlog.Log, w http.ResponseWriter, r *http
 		return
 	}
 
-	profile, signed, err := makeProfile(deviceProfile{
+	// Until the profile is answered, nobody can reach its app password: remove it
+	// when the profile isn't, whether by an error or a panic.
+	handedOut := false
+	defer func() {
+		if handedOut {
+			return
+		}
+		if xerr := store.AppPasswordRemove(context.WithoutCancel(r.Context()), accName, ap.ID); xerr != nil {
+			log.Errorx("removing app password of failed device profile", xerr, slog.String("account", accName), slog.Int64("id", ap.ID))
+		}
+	}()
+
+	profile, signed, err := makeProfile(r.Context(), log, deviceProfile{
 		Address:  addr.String(),
 		FullName: fullName,
 		Password: value,
@@ -245,13 +257,11 @@ func (h handler) appPasswordProfile(log mlog.Log, w http.ResponseWriter, r *http
 	}, srv, accName, time.Now())
 	if err != nil {
 		log.Errorx("making device profile", err, slog.String("account", accName))
-		if xerr := store.AppPasswordRemove(context.WithoutCancel(r.Context()), accName, ap.ID); xerr != nil {
-			log.Errorx("removing app password of failed device profile", xerr, slog.String("account", accName), slog.Int64("id", ap.ID))
-		}
 		writeError(log, w, http.StatusInternalServerError, "server_error", "")
 		return
 	}
 
+	handedOut = true
 	log.Info("app password created for a device profile", slog.String("account", accName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)), slog.Bool("signed", signed))
 	store.AppPasswordCreatedAlert(log, accName, ap, false, requestAddress(log, h.forwarded, r), sessionDevice(r.Context(), t))
 	writeJSON(log, w, http.StatusCreated, struct {

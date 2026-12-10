@@ -24,6 +24,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mjl-/autocert"
+
+	"github.com/mjl-/mox/autotls"
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/smtp"
@@ -140,6 +143,35 @@ func publicListener(t *testing.T, cert *tls.Certificate, caldav bool) {
 	mox.Conf.Static.Listeners = map[string]config.Listener{"public": l}
 }
 
+// acmeListener gives the test configuration a public listener whose certificates
+// come from ACME, with cert in its cache for the mail host (nil for none).
+func acmeListener(t *testing.T, cert *tls.Certificate) {
+	t.Helper()
+	listeners, acme := mox.Conf.Static.Listeners, mox.Conf.Static.ACME
+	t.Cleanup(func() { mox.Conf.Static.Listeners, mox.Conf.Static.ACME = listeners, acme })
+	m := &autotls.Manager{Manager: &autocert.Manager{Cache: autocert.DirCache(t.TempDir())}}
+	if cert != nil {
+		keyDER, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+		tcheck(t, err, "marshal key")
+		data := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+		for _, der := range cert.Certificate {
+			data = append(data, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+		}
+		tcheck(t, m.Manager.Cache.Put(ctxbg, "mail.example.org", data), "cache put")
+	}
+	mox.Conf.Static.ACME = map[string]config.ACME{"test": {Manager: m}}
+	l := config.Listener{IPs: []string{"127.0.0.1"}}
+	l.IMAPS.Enabled = true
+	l.Submissions.Enabled = true
+	l.CalDAVHTTPS.Enabled = true
+	// As a real ACME listener, its TLS config fetches certificates during handshakes,
+	// which needs a connection: the profile must never go that way.
+	l.TLS = &config.TLS{ACME: "test", Config: &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		panic("certificate fetched outside a handshake")
+	}}}
+	mox.Conf.Static.Listeners = map[string]config.Listener{"public": l}
+}
+
 func TestBuildProfile(t *testing.T) {
 	defer setup(t)()
 	publicListener(t, nil, true)
@@ -247,6 +279,17 @@ func TestAppPasswordProfileEndpoint(t *testing.T) {
 	// A bad scope makes nothing.
 	if status, m := post("name", "Mac", "scope", "all"); status != http.StatusBadRequest || m["error"] != "invalid_request" {
 		t.Fatalf("bad scope: %d %v", status, m)
+	}
+
+	// A listener with certificates from ACME signs with the one in its cache, and
+	// none in the cache means unsigned, never a request for one.
+	acmeListener(t, &leaf)
+	if status, m := post("name", "iPad", "scope", "both"); status != http.StatusCreated || m["signed"] != true {
+		t.Fatalf("acme: %d %v", status, m)
+	}
+	acmeListener(t, nil)
+	if status, m := post("name", "iPad 2", "scope", "both"); status != http.StatusCreated || m["signed"] != false {
+		t.Fatalf("acme, nothing cached: %d %v", status, m)
 	}
 
 	// No certificate for the host: the plist itself, unsigned.
