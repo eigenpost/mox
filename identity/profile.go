@@ -37,10 +37,12 @@ import (
 type deviceProfile struct {
 	Address  string // The account address the person signed in with, the user name.
 	FullName string
-	Password string // The new app password.
-	ID       int64  // The app password's id: each device's profile is its own.
-	Mail     bool
-	Calendar bool
+	// Description is what the device calls the account, the address when empty.
+	Description string
+	Password    string // The new app password.
+	ID          int64  // The app password's id: each device's profile is its own.
+	Mail        bool
+	Calendar    bool
 }
 
 // profileServers are the public servers a device reaches for the domain.
@@ -60,7 +62,14 @@ func servers(addr smtp.Address, accountName string) (profileServers, error) {
 		return profileServers{}, err
 	}
 	s := profileServers{Mail: cc, Host: cc.IMAP.Host}
-	for _, name := range slices.Sorted(maps.Keys(mox.Conf.Static.Listeners)) {
+	// The public listener first, as ClientConfigDomain does for mail: another one, such
+	// as a loopback listener for a webmail, can have a port devices don't reach, and a
+	// device that can't reach its calendars refuses the whole profile.
+	names := slices.Sorted(maps.Keys(mox.Conf.Static.Listeners))
+	if _, ok := mox.Conf.Static.Listeners["public"]; ok {
+		names = append([]string{"public"}, names...)
+	}
+	for _, name := range names {
 		l := mox.Conf.Static.Listeners[name]
 		if !l.CalDAVHTTPS.Enabled {
 			continue
@@ -187,12 +196,16 @@ func buildProfile(p deviceProfile, s profileServers, accountName string) ([]byte
 	slices.Reverse(labels)
 	identifier := strings.Join(labels, ".") + ".eigenpost.device." + strconv.FormatInt(p.ID, 10)
 
+	description := p.Description
+	if description == "" {
+		description = p.Address
+	}
+
 	var payloads []plistDict
 	if p.Mail {
 		m := s.Mail
-		payloads = append(payloads, plistDict{
-			{"EmailAccountDescription", p.Address},
-			{"EmailAccountName", p.FullName},
+		d := plistDict{
+			{"EmailAccountDescription", description},
 			{"EmailAccountType", "EmailTypeIMAP"},
 			{"EmailAddress", p.Address},
 			{"IncomingMailServerAuthentication", "EmailAuthPassword"},
@@ -213,20 +226,24 @@ func buildProfile(p deviceProfile, s profileServers, accountName string) ([]byte
 			{"PayloadType", "com.apple.mail.managed"},
 			{"PayloadUUID", profileUUID(accountName, p.ID, "mail")},
 			{"PayloadVersion", 1},
-		})
+		}
+		if p.FullName != "" {
+			d = append(d, plistPair{"EmailAccountName", p.FullName})
+		}
+		payloads = append(payloads, d)
 	}
 	if p.Calendar && s.CalDAV != nil {
 		port := 443
 		if ps := s.CalDAV.Port(); ps != "" {
 			port, _ = strconv.Atoi(ps)
 		}
-		principal := s.CalDAV.ResolveReference(&url.URL{Path: s.Principal}).String()
 		payloads = append(payloads, plistDict{
-			{"CalDAVAccountDescription", p.Address},
+			{"CalDAVAccountDescription", description},
 			{"CalDAVHostName", s.CalDAV.Hostname()},
 			{"CalDAVPassword", p.Password},
 			{"CalDAVPort", port},
-			{"CalDAVPrincipalURL", principal},
+			// A path, on the host and port above.
+			{"CalDAVPrincipalURL", s.Principal},
 			{"CalDAVUseSSL", true},
 			{"CalDAVUsername", p.Address},
 			{"PayloadDisplayName", "Calendar"},

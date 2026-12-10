@@ -184,6 +184,8 @@ func TestBuildProfile(t *testing.T) {
 	tcheck(t, err, "build")
 	s := string(plist)
 	for _, want := range []string{
+		"<key>EmailAccountDescription</key>\n<string>alice@example.org</string>",
+		"<key>CalDAVAccountDescription</key>\n<string>alice@example.org</string>",
 		"<key>IncomingMailServerHostName</key>\n<string>mail.example.org</string>",
 		"<key>IncomingMailServerPortNumber</key>\n<integer>993</integer>",
 		"<key>OutgoingMailServerPortNumber</key>\n<integer>465</integer>",
@@ -191,13 +193,32 @@ func TestBuildProfile(t *testing.T) {
 		"<key>IncomingPassword</key>\n<string>epap_secret</string>",
 		"<key>OutgoingPassword</key>\n<string>epap_secret</string>",
 		"<key>EmailAccountName</key>\n<string>Alice &lt;A&amp;B&gt;</string>",
-		"<key>CalDAVPrincipalURL</key>\n<string>https://mail.example.org/dav/cal/alice/</string>",
+		"<key>CalDAVPrincipalURL</key>\n<string>/dav/cal/alice/</string>",
 		"<key>CalDAVPassword</key>\n<string>epap_secret</string>",
 		"<key>PayloadIdentifier</key>\n<string>org.example.eigenpost.device.7</string>",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("profile lacks %q:\n%s", want, s)
 		}
+	}
+
+	// A description names the account on the device, the address stays the user name.
+	named := p
+	named.Description = "Hallo & Co"
+	named.FullName = ""
+	plist, err = buildProfile(named, srv, "alice")
+	tcheck(t, err, "build named")
+	for _, want := range []string{
+		"<key>EmailAccountDescription</key>\n<string>Hallo &amp; Co</string>",
+		"<key>CalDAVAccountDescription</key>\n<string>Hallo &amp; Co</string>",
+		"<key>CalDAVUsername</key>\n<string>alice@example.org</string>",
+	} {
+		if !strings.Contains(string(plist), want) {
+			t.Fatalf("named profile lacks %q:\n%s", want, plist)
+		}
+	}
+	if strings.Contains(string(plist), "EmailAccountName") {
+		t.Fatalf("profile names nobody as its person")
 	}
 
 	// Each scope sets up only its part.
@@ -221,6 +242,30 @@ func TestBuildProfile(t *testing.T) {
 	tcheck(t, err, "build other")
 	if bytes.Equal(plist, plist8) {
 		t.Fatalf("two devices got the same profile")
+	}
+}
+
+// A listener for local services, sorting before the public one and with a port of its
+// own for calendars, isn't where devices are sent.
+func TestProfileServersPublic(t *testing.T) {
+	defer setup(t)()
+	publicListener(t, nil, true)
+	internal := config.Listener{IPs: []string{"127.0.0.1"}}
+	internal.CalDAVHTTPS.Enabled = true
+	internal.CalDAVHTTPS.Port = 1443
+	mox.Conf.Static.Listeners["internal"] = internal
+
+	addr := mustParseAddress(t, "alice@example.org")
+	srv, err := servers(addr, "alice")
+	tcheck(t, err, "servers")
+	if got := srv.CalDAV.String(); got != "https://mail.example.org/dav/cal/" {
+		t.Fatalf("calendars at %q", got)
+	}
+	p := deviceProfile{Address: "alice@example.org", Password: "epap_secret", ID: 7, Calendar: true}
+	plist, err := buildProfile(p, srv, "alice")
+	tcheck(t, err, "build")
+	if !strings.Contains(string(plist), "<key>CalDAVPort</key>\n<integer>443</integer>") {
+		t.Fatalf("calendars not on the public port:\n%s", plist)
 	}
 }
 
@@ -275,6 +320,12 @@ func TestAppPasswordProfileEndpoint(t *testing.T) {
 	// The same name again, as create.
 	if status, m := post("name", "iPhone", "scope", "both"); status != http.StatusConflict || m["error"] != "exists" {
 		t.Fatalf("again: %d %v", status, m)
+	}
+	// A bad description makes nothing.
+	for _, d := range []string{strings.Repeat("x", 257), "a\nb"} {
+		if status, m := post("name", "Mac", "scope", "both", "description", d); status != http.StatusBadRequest || m["error"] != "invalid_request" {
+			t.Fatalf("bad description: %d %v", status, m)
+		}
 	}
 	// A bad scope makes nothing.
 	if status, m := post("name", "Mac", "scope", "all"); status != http.StatusBadRequest || m["error"] != "invalid_request" {

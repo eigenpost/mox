@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -199,7 +202,8 @@ func (h handler) appPasswordProfile(log mlog.Log, w http.ResponseWriter, r *http
 	name := r.PostForm.Get("name")
 	scope := store.AppPasswordScope(r.PostForm.Get("scope"))
 	fullName := r.PostForm.Get("fullName")
-	if len(fullName) > 256 {
+	description := strings.TrimSpace(r.PostForm.Get("description"))
+	if len(fullName) > 256 || len(description) > 256 || !utf8.ValidString(description) || strings.ContainsFunc(description, unicode.IsControl) {
 		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
 		return
 	}
@@ -248,12 +252,13 @@ func (h handler) appPasswordProfile(log mlog.Log, w http.ResponseWriter, r *http
 	}()
 
 	profile, signed, err := makeProfile(r.Context(), log, deviceProfile{
-		Address:  addr.String(),
-		FullName: fullName,
-		Password: value,
-		ID:       ap.ID,
-		Mail:     mail,
-		Calendar: calendar,
+		Address:     addr.String(),
+		FullName:    fullName,
+		Description: description,
+		Password:    value,
+		ID:          ap.ID,
+		Mail:        mail,
+		Calendar:    calendar,
 	}, srv, accName, time.Now())
 	if err != nil {
 		log.Errorx("making device profile", err, slog.String("account", accName))
