@@ -62,13 +62,20 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.revoke(log, w, r)
-	case "factors/list", "factors/totp/begin", "factors/totp/finish", "factors/passkey/begin", "factors/passkey/finish", "factors/remove", "factors/recovery", "factors/import", "factors/verify/begin", "factors/verify":
+	case "factors/list", "factors/totp/begin", "factors/totp/finish", "factors/passkey/begin", "factors/passkey/finish", "factors/remove", "factors/recovery", "factors/import", "factors/verify/begin", "factors/verify", "factors/email/begin", "factors/email/finish", "factors/verify/email":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			http.Error(w, "405 - method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		h.factors(log, w, r, strings.TrimPrefix(r.URL.Path, Path+"factors/"))
+	case "reset/check":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "405 - method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		h.resetCheck(log, w, r)
 	case "app-passwords/list", "app-passwords/create", "app-passwords/remove":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -221,6 +228,8 @@ func (h handler) token(log mlog.Log, w http.ResponseWriter, r *http.Request) {
 		h.refreshGrant(log, w, r, clientID, peer)
 	case "factor":
 		h.factorGrant(log, w, r, clientID, peer)
+	case "factor_email":
+		h.factorEmailGrant(log, w, r, clientID)
 	case "passkey_options":
 		h.passkeyOptionsGrant(log, w, r, clientID)
 	case "passkey":

@@ -87,6 +87,7 @@ type factorRequiredResponse struct {
 	Error          string                        `json:"error"`
 	FactorToken    string                        `json:"factor_token"`
 	Factors        []string                      `json:"factors"`
+	EmailHint      *string                       `json:"email_hint"`
 	PasskeyOptions *protocol.CredentialAssertion `json:"passkey_options"`
 }
 
@@ -170,12 +171,15 @@ func (h handler) factorRequired(log mlog.Log, w http.ResponseWriter, r *http.Req
 		origin:    origin,
 	}
 	var haveTOTP, havePasskey bool
+	var emailHint string
 	for _, f := range factors {
 		switch f.Type {
 		case store.FactorTOTP:
 			haveTOTP = true
 		case store.FactorPasskey:
 			havePasskey = true
+		case store.FactorEmail:
+			emailHint = maskAddress(f.Address)
 		}
 	}
 	resp := factorRequiredResponse{Error: "factor_required", Factors: []string{}}
@@ -197,6 +201,10 @@ func (h handler) factorRequired(log mlog.Log, w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	if emailHint != "" {
+		resp.Factors = append(resp.Factors, "email")
+		resp.EmailHint = &emailHint
+	}
 	if n, err := store.RecoveryCodesLeft(r.Context(), accName); err != nil {
 		log.Errorx("counting recovery codes", err)
 		writeError(log, w, http.StatusInternalServerError, "server_error", "")
@@ -204,6 +212,14 @@ func (h handler) factorRequired(log mlog.Log, w http.ResponseWriter, r *http.Req
 	} else if n > 0 {
 		resp.Factors = append(resp.Factors, "recovery")
 	}
+	// The code mailed for this sign-in works only for it.
+	key, err := randomToken()
+	if err != nil {
+		log.Errorx("making code key", err)
+		writeError(log, w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+	p.codeKey = "factor:" + key
 	token, err := pendingAdd(p)
 	if err != nil {
 		log.Errorx("making factor token", err)
@@ -340,6 +356,8 @@ func (h handler) factorGrant(log mlog.Log, w http.ResponseWriter, r *http.Reques
 		amr = "rec"
 	case "passkey":
 		amr = "hwk"
+	case "email":
+		amr = "email"
 	}
 	if token == "" || amr == "" || method == "passkey" && assertion == "" || method != "passkey" && code == "" {
 		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
@@ -404,6 +422,18 @@ func checkFactor(ctx context.Context, clientID string, p *pending, method, code,
 			return fmt.Errorf("%w: %v", errWrongFactor, err)
 		}
 		return err
+
+	case "email":
+		f, ok, err := emailFactor(ctx, p.account)
+		if err != nil {
+			return err
+		} else if !ok || p.codeKey == "" || !emailCodeCheck(p.codeKey, code) {
+			return fmt.Errorf("%w: wrong or no email code", errWrongFactor)
+		}
+		if err := store.FactorUsed(ctx, f.ID); err != nil && !errors.Is(err, store.ErrFactorUnknown) {
+			return err
+		}
+		return nil
 
 	case "passkey":
 		if p.webauthn == nil || origin == "" {

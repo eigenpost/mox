@@ -1186,6 +1186,7 @@ export enum AppPasswordScope {
 export enum FactorType {
 	FactorTOTP = "totp",  // Authenticator app, RFC 6238.
 	FactorPasskey = "passkey",  // WebAuthn credential.
+	FactorEmail = "email",  // A code mailed to an address outside the server.
 }
 
 // An IP is a single IP address, a slice of bytes.
@@ -1343,7 +1344,7 @@ export const types: TypenameMap = {
 	"Mode": {"Name":"Mode","Docs":"","Values":[{"Name":"ModeEnforce","Value":"enforce","Docs":""},{"Name":"ModeTesting","Value":"testing","Docs":""},{"Name":"ModeNone","Value":"none","Docs":""}]},
 	"Localpart": {"Name":"Localpart","Docs":"","Values":null},
 	"AppPasswordScope": {"Name":"AppPasswordScope","Docs":"","Values":[{"Name":"AppPasswordMail","Value":"mail","Docs":""},{"Name":"AppPasswordCalendar","Value":"calendar","Docs":""},{"Name":"AppPasswordBoth","Value":"both","Docs":""}]},
-	"FactorType": {"Name":"FactorType","Docs":"","Values":[{"Name":"FactorTOTP","Value":"totp","Docs":""},{"Name":"FactorPasskey","Value":"passkey","Docs":""}]},
+	"FactorType": {"Name":"FactorType","Docs":"","Values":[{"Name":"FactorTOTP","Value":"totp","Docs":""},{"Name":"FactorPasskey","Value":"passkey","Docs":""},{"Name":"FactorEmail","Value":"email","Docs":""}]},
 	"IP": {"Name":"IP","Docs":"","Values":[]},
 	"AuthResult": {"Name":"AuthResult","Docs":"","Values":[{"Name":"AuthSuccess","Value":"ok","Docs":""},{"Name":"AuthBadUser","Value":"baduser","Docs":""},{"Name":"AuthBadPassword","Value":"badpassword","Docs":""},{"Name":"AuthBadCredentials","Value":"badcreds","Docs":""},{"Name":"AuthBadChannelBinding","Value":"badchanbind","Docs":""},{"Name":"AuthBadProtocol","Value":"badprotocol","Docs":""},{"Name":"AuthLoginDisabled","Value":"logindisabled","Docs":""},{"Name":"AuthSystemAccount","Value":"system","Docs":""},{"Name":"AuthFactorRequired","Value":"factorrequired","Docs":""},{"Name":"AuthFactorAsked","Value":"factorasked","Docs":""},{"Name":"AuthBadFactor","Value":"badfactor","Docs":""},{"Name":"AuthError","Value":"error","Docs":""},{"Name":"AuthAborted","Value":"aborted","Docs":""}]},
 }

@@ -131,6 +131,9 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 		if errors.Is(err, store.ErrCredentialID) {
 			writeError(log, w, http.StatusBadRequest, "invalid_credential", "")
 			return
+		} else if errors.Is(err, store.ErrEmailFactor) {
+			writeError(log, w, http.StatusConflict, "exists", "")
+			return
 		} else if err != nil {
 			serverError(err, "adding factor")
 			return
@@ -347,6 +350,78 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 		alert("Second factor added", fmt.Sprintf("%s named %q was added to your account.", factorTypeText(f.Type), f.Name))
 		writeJSON(log, w, http.StatusCreated, factorToJSON(f.Info()))
 
+	case "email/begin":
+		address, err := smtp.ParseAddress(strings.TrimSpace(r.PostForm.Get("address")))
+		if err != nil || ownAddress(accName, address) {
+			writeError(log, w, http.StatusBadRequest, "invalid_address", "")
+			return
+		}
+		if _, ok, err := emailFactor(ctx, accName); err != nil {
+			serverError(err, "looking up email factor")
+			return
+		} else if ok {
+			writeError(log, w, http.StatusConflict, "exists", "")
+			return
+		}
+		key, err := randomToken()
+		if err != nil {
+			serverError(err, "making code key")
+			return
+		}
+		p := &pending{
+			kind:       "enroll",
+			clientID:   clientID,
+			account:    accName,
+			expires:    TimeNow().Add(enrollTokenLifetime),
+			factorType: string(store.FactorEmail),
+			codeKey:    "enroll:" + key,
+			address:    address.String(),
+		}
+		token, err := pendingAdd(p)
+		if err != nil {
+			serverError(err, "making enroll token")
+			return
+		}
+		if err := emailCodeSend(ctx, log, accName, t.Email, p.codeKey, p.address); err != nil {
+			pendingTake(token, "enroll", clientID, accName)
+			writeCodeSendError(log, w, err)
+			return
+		}
+		writeJSON(log, w, http.StatusOK, emailBeginJSON{token})
+
+	case "email/finish":
+		token, code := r.PostForm.Get("enroll_token"), r.PostForm.Get("code")
+		if code == "" {
+			writeError(log, w, http.StatusBadRequest, "invalid_request", "")
+			return
+		}
+		p, ok := pendingTake(token, "enroll", clientID, accName)
+		if !ok || p.factorType != string(store.FactorEmail) {
+			writeError(log, w, http.StatusBadRequest, "invalid_request", "")
+			return
+		}
+		if !emailCodeCheck(p.codeKey, code) {
+			pendingRestore(token, p)
+			writeError(log, w, http.StatusBadRequest, "invalid_code", "")
+			return
+		}
+		added(store.Factor{AccountName: accName, Type: store.FactorEmail, Name: maskAddress(p.address), Address: p.address}, "email")
+
+	case "verify/email":
+		f, ok, err := emailFactor(ctx, accName)
+		if err != nil {
+			serverError(err, "looking up email factor")
+			return
+		} else if !ok {
+			writeError(log, w, http.StatusConflict, "no_email_factor", "")
+			return
+		}
+		if err := emailCodeSend(ctx, log, accName, t.Email, "verify:"+accName, f.Address); err != nil {
+			writeCodeSendError(log, w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+
 	case "verify/begin":
 		h.verifyBegin(log, w, r, clientID, t)
 
@@ -359,8 +434,11 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 }
 
 func factorTypeText(t store.FactorType) string {
-	if t == store.FactorPasskey {
+	switch t {
+	case store.FactorPasskey:
 		return "A passkey"
+	case store.FactorEmail:
+		return "An email code"
 	}
 	return "An authenticator app"
 }

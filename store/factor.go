@@ -25,6 +25,7 @@ type FactorType string
 const (
 	FactorTOTP    FactorType = "totp"    // Authenticator app, RFC 6238.
 	FactorPasskey FactorType = "passkey" // WebAuthn credential.
+	FactorEmail   FactorType = "email"   // A code mailed to an address outside the server.
 )
 
 var (
@@ -35,6 +36,7 @@ var (
 	ErrFactorReplay  = errors.New("code already used")
 	ErrRecoveryCode  = errors.New("unknown or used recovery code")
 	ErrCredentialID  = errors.New("credential already registered")
+	ErrEmailFactor   = errors.New("account already has an email factor")
 
 	// ErrFactorRequired is returned for a sign-in with the main password on a mail
 	// protocol, for an account whose domain requires a second factor. The password
@@ -42,7 +44,8 @@ var (
 	ErrFactorRequired = errors.New("second factor required, sign in with an app password")
 )
 
-// Factor is a second factor of an account: an authenticator app or a passkey.
+// Factor is a second factor of an account: an authenticator app, a passkey or an
+// address that codes are mailed to.
 // Kept in the auth database, next to the sessions it protects.
 type Factor struct {
 	ID          int64
@@ -70,6 +73,9 @@ type Factor struct {
 	AttestationFormat string
 	BackupEligible    bool
 	BackupState       bool
+
+	// Email: where codes are mailed, the person's recovery address. One per account.
+	Address string
 }
 
 // FactorInfo is a factor without its secrets, for listing.
@@ -206,6 +212,14 @@ func FactorAdd(ctx context.Context, f Factor, recovery []string) (rf Factor, fir
 				return ErrCredentialID
 			}
 		}
+		if f.Type == FactorEmail {
+			exists, err := bstore.QueryTx[Factor](tx).FilterNonzero(Factor{AccountName: f.AccountName, Type: FactorEmail}).Exists()
+			if err != nil {
+				return fmt.Errorf("checking email factor: %v", err)
+			} else if exists {
+				return ErrEmailFactor
+			}
+		}
 		exists, err := bstore.QueryTx[Factor](tx).FilterNonzero(Factor{AccountName: f.AccountName}).Exists()
 		if err != nil {
 			return fmt.Errorf("looking up factors: %v", err)
@@ -303,6 +317,21 @@ func FactorTOTPUse(ctx context.Context, id int64, step int64) error {
 			return ErrFactorReplay
 		}
 		f.LastStep = step
+		f.LastUsed = time.Now()
+		return tx.Update(&f)
+	})
+}
+
+// FactorUsed records the use of a factor that keeps no state of its own, an email
+// code: only its last use changes.
+func FactorUsed(ctx context.Context, id int64) error {
+	return AuthDB.Write(ctx, func(tx *bstore.Tx) error {
+		f := Factor{ID: id}
+		if err := tx.Get(&f); err == bstore.ErrAbsent {
+			return ErrFactorUnknown
+		} else if err != nil {
+			return fmt.Errorf("looking up factor: %v", err)
+		}
 		f.LastUsed = time.Now()
 		return tx.Update(&f)
 	})

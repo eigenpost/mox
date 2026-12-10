@@ -8245,6 +8245,11 @@
 					"Name": "FactorPasskey",
 					"Value": "passkey",
 					"Docs": "WebAuthn credential."
+				},
+				{
+					"Name": "FactorEmail",
+					"Value": "email",
+					"Docs": "A code mailed to an address outside the server."
 				}
 			]
 		},

@@ -34,6 +34,10 @@ type pending struct {
 	// For "enroll": what is set up, and the authenticator app secret.
 	factorType string
 	secret     []byte
+
+	// For an email code: what the code is bound to, and for "enroll" where it goes.
+	codeKey string
+	address string
 }
 
 const (

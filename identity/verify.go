@@ -81,6 +81,8 @@ func (h handler) verify(log mlog.Log, w http.ResponseWriter, r *http.Request, cl
 	token, assertion, origin := r.PostForm.Get("verify_token"), r.PostForm.Get("assertion"), r.PostForm.Get("origin")
 	var method, wrongError string
 	switch {
+	case code != "" && token == "" && assertion == "" && r.PostForm.Get("method") == "email":
+		method, wrongError = "email", "invalid_code"
 	case code != "" && token == "" && assertion == "":
 		method, wrongError = "recovery", "invalid_code"
 		if isTOTPCode(code) {
@@ -107,7 +109,7 @@ func (h handler) verify(log mlog.Log, w http.ResponseWriter, r *http.Request, cl
 	a.la.AccountName = t.Subject
 
 	var err error
-	p := &pending{account: t.Subject, email: t.Email}
+	p := &pending{account: t.Subject, email: t.Email, codeKey: "verify:" + t.Subject}
 	if method == "passkey" {
 		var ok bool
 		p, ok = pendingTake(token, "verify", clientID, t.Subject)
