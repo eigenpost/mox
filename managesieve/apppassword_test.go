@@ -29,8 +29,14 @@ func TestAppPassword(t *testing.T) {
 	both, _ := create("mjl", "laptop", store.AppPasswordBoth)
 	system, _ := create("system", "phone", store.AppPasswordBoth)
 
-	// TLS required, also on a listener that allows passwords without.
-	tc := start(t, &tls.Config{Certificates: []tls.Certificate{fakeCert(t)}}, true)
+	// From this machine, accepted without TLS on a listener that allows passwords without.
+	tc := start(t, nil, true)
+	tc.response()
+	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("mjl@mox.example", mail)+`"`, `OK "authenticated"`)
+	tc.close()
+
+	// From elsewhere, TLS required.
+	tc = startFrom(t, &tls.Config{Certificates: []tls.Certificate{fakeCert(t)}}, true, elsewhere)
 	tc.response()
 	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("mjl@mox.example", mail)+`"`, `NO (ENCRYPT-NEEDED) "tls required for app password"`)
 	tc.cmd(`AUTHENTICATE "PLAIN" "`+plain("mjl@mox.example", password)+`"`, `OK "authenticated"`)
