@@ -209,6 +209,7 @@ type conn struct {
 	remoteIP          net.IP             // Of the client, from a PROXY header if the peer is a trusted proxy.
 	proxied           bool               // Whether remoteIP came from a PROXY header.
 	noRequireSTARTTLS bool
+	localConn         bool   // Whether the peer, a trusted proxy included, is a program on this machine.
 	cmd               string // Currently executing, for deciding to xapplyChanges and logging.
 	cmdMetric         string // Currently executing, for metrics.
 	cmdStart          time.Time
@@ -823,6 +824,7 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 		baseTLSConfig:     tlsConfig,
 		remoteIP:          remoteIP,
 		noRequireSTARTTLS: noRequireSTARTTLS,
+		localConn:         mox.LocalConn(nc),
 		enabled:           map[capability]bool{},
 		cmd:               "(greeting)",
 		cmdStart:          time.Now(),
@@ -2451,7 +2453,7 @@ func (c *conn) capabilities() string {
 	if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
 		caps += " AUTH=EXTERNAL"
 	}
-	if c.tls && identity.Enabled() {
+	if c.secretsAllowed() && identity.Enabled() {
 		caps += " AUTH=OAUTHBEARER AUTH=XOAUTH2"
 	}
 	return caps
@@ -2890,8 +2892,8 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		c.loginAttempt.AuthMech = strings.ToLower(authType)
 		oauthbearer := c.loginAttempt.AuthMech == "oauthbearer"
 
-		// Only offered with TLS: the token signs in like a password.
-		if !c.tls || !identity.Enabled() {
+		// The token signs in like a password.
+		if !c.secretsAllowed() || !identity.Enabled() {
 			xuserErrorf("method not supported")
 		}
 
@@ -2995,15 +2997,22 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 	c.xwriteresultf("%s OK [CAPABILITY %s] authenticate done", tag, c.capabilities())
 }
 
+// secretsAllowed returns whether the client may send tokens and app passwords:
+// with TLS, or without it from a program on this machine, on a listener that
+// doesn't require TLS for passwords either.
+func (c *conn) secretsAllowed() bool {
+	return c.tls || c.noRequireSTARTTLS && c.localConn
+}
+
 // xopenEmailAuth checks a password given with PLAIN or LOGIN, or an app password:
 // the value itself tells them apart, so no other mechanism can carry one. An app
-// password needs TLS, also on a listener that allows passwords without it, and
-// names its app as the login attempt's client.
+// password needs a connection that allows secrets, and names its app as the login
+// attempt's client.
 func (c *conn) xopenEmailAuth(username, password string, checkLoginDisabled bool) (*store.Account, string, error) {
 	if !store.IsAppPassword(password) {
 		return store.OpenEmailAuth(c.log, username, password, checkLoginDisabled)
 	}
-	if !c.tls {
+	if !c.secretsAllowed() {
 		xusercodeErrorf("PRIVACYREQUIRED", "tls required for app password")
 	}
 	acc, accName, ap, err := store.OpenEmailAppPassword(context.TODO(), c.log, username, password, store.AppPasswordMail, c.remoteIP.String())

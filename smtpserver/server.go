@@ -343,6 +343,7 @@ type conn struct {
 	log                   mlog.Log // Used for all synchronous logging on this connection, see logbg for logging in a separate goroutine.
 	maxMessageSize        int64
 	requireTLSForAuth     bool
+	localConn             bool      // Whether the peer, a trusted proxy included, is a program on this machine.
 	requireTLSForDelivery bool      // If set, delivery is only allowed with TLS (STARTTLS), except if delivery is to a TLS reporting address.
 	cmd                   string    // Current command.
 	cmdStart              time.Time // Start of current command.
@@ -915,6 +916,7 @@ func serve(listenerName string, cid int64, hostname dns.Domain, tlsConfig *tls.C
 		hostname:              hostname,
 		maxMessageSize:        maxMessageSize,
 		requireTLSForAuth:     requireTLSForAuth,
+		localConn:             mox.LocalConn(nc),
 		requireTLSForDelivery: requireTLSForDelivery,
 		dnsBLs:                dnsBLs,
 		firstTimeSenderDelay:  firstTimeSenderDelay,
@@ -1247,8 +1249,8 @@ func (c *conn) cmdHello(p *parser, ehlo bool) {
 		if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
 			mechs = "EXTERNAL " + mechs
 		}
-		// Only with TLS: the token signs in like a password.
-		if c.tls && identity.Enabled() {
+		// The token signs in like a password.
+		if c.secretsAllowed() && identity.Enabled() {
 			mechs += " OAUTHBEARER XOAUTH2"
 		}
 		c.xbwritelinef("250-AUTH %s", mechs)
@@ -1301,14 +1303,22 @@ func (c *conn) cmdStarttls(p *parser) {
 	c.tls = true
 }
 
+// secretsAllowed returns whether the client may send tokens and app passwords:
+// with TLS, or without it from a program on this machine, on a listener that
+// doesn't require TLS for passwords either.
+func (c *conn) secretsAllowed() bool {
+	return c.tls || !c.requireTLSForAuth && c.localConn
+}
+
 // ../rfc/4954:139
 // xopenEmailAuth checks a password given with PLAIN or LOGIN, a send key or an app
 // password: the password itself is needed to recognize a key or app password, so
 // no other mechanism can carry one. A key sets viaSendKey and names its app as the
-// login attempt's client, as does an app password, which also needs TLS.
+// login attempt's client, as does an app password, which also needs a
+// connection that allows secrets.
 func (c *conn) xopenEmailAuth(la *store.LoginAttempt, viaSendKey *bool, username, password string) (*store.Account, string, error) {
 	if store.IsAppPassword(password) {
-		if !c.tls {
+		if !c.secretsAllowed() {
 			xsmtpUserErrorf(smtp.C538EncReqForAuth, smtp.SePol7EncReqForAuth11, "app password requires tls")
 		}
 		acc, accName, ap, err := store.OpenEmailAppPassword(context.TODO(), c.log, username, password, store.AppPasswordMail, c.remoteIP.String())
@@ -1668,7 +1678,7 @@ func (c *conn) cmdAuth(p *parser) {
 		if !identity.Enabled() {
 			xsmtpUserErrorf(smtp.C504ParamNotImpl, smtp.SeProto5BadParams4, "mechanism %s not supported", mech)
 		}
-		if !c.tls {
+		if !c.secretsAllowed() {
 			// ../rfc/4954:630
 			xsmtpUserErrorf(smtp.C538EncReqForAuth, smtp.SePol7EncReqForAuth11, "authentication requires tls")
 		}

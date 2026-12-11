@@ -40,3 +40,15 @@ func ProxyRemoteIP(nc net.Conn, peer net.IP) (remoteIP net.IP, proxied bool, err
 	}
 	return addr.IP, true, nil
 }
+
+// LocalConn returns whether both ends of nc are on the loopback interface: the
+// peer is a program on this machine, and what it sends crosses no network. A
+// client address from a PROXY header plays no part.
+func LocalConn(nc net.Conn) bool {
+	local, ok := nc.LocalAddr().(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	remote, ok := nc.RemoteAddr().(*net.TCPAddr)
+	return ok && local.IP.IsLoopback() && remote.IP.IsLoopback()
+}

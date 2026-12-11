@@ -97,6 +97,22 @@ func setup(t *testing.T) {
 
 // start serves a connection, with TLS available if tlsConfig is set.
 func start(t *testing.T, tlsConfig *tls.Config, noRequireSTARTTLS bool) *testconn {
+	return startFrom(t, tlsConfig, noRequireSTARTTLS, nil)
+}
+
+// remoteConn is a connection from another address.
+type remoteConn struct {
+	net.Conn
+	remote net.Addr
+}
+
+func (c remoteConn) RemoteAddr() net.Addr { return c.remote }
+
+// elsewhere is the address of another machine.
+var elsewhere = &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 50000}
+
+// startFrom is start, for a connection that comes from remote if that is set.
+func startFrom(t *testing.T, tlsConfig *tls.Config, noRequireSTARTTLS bool, remote net.Addr) *testconn {
 	setup(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	tcheck(t, err, "listen")
@@ -105,6 +121,9 @@ func start(t *testing.T, tlsConfig *tls.Config, noRequireSTARTTLS bool) *testcon
 	tcheck(t, err, "dial")
 	serverConn, err := ln.Accept()
 	tcheck(t, err, "accept")
+	if remote != nil {
+		serverConn = remoteConn{serverConn, remote}
+	}
 
 	tc := &testconn{t: t, conn: clientConn, br: bufio.NewReader(clientConn), done: make(chan struct{})}
 	go func() {

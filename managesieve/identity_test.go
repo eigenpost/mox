@@ -60,11 +60,25 @@ func TestAuthenticateToken(t *testing.T) {
 	sid, access := identitySetup(t, "mjl", "mjl@mox.example")
 
 	// Not offered or accepted before TLS.
-	tc := start(t, &tls.Config{Certificates: []tls.Certificate{fakeCert(t)}}, true)
+	tc := startFrom(t, &tls.Config{Certificates: []tls.Certificate{fakeCert(t)}}, true, elsewhere)
 	if l := tc.response(); slices.ContainsFunc(l, func(s string) bool { return strings.Contains(s, "OAUTH") }) {
 		t.Fatalf("token mechanisms offered without tls: %v", l)
 	}
 	tc.cmd(`AUTHENTICATE "XOAUTH2" "`+xoauth2("mjl@mox.example", access)+`"`, `NO "mechanism not supported"`)
+	tc.close()
+
+	// Nor from this machine, on a listener that requires TLS.
+	tc = start(t, &tls.Config{Certificates: []tls.Certificate{fakeCert(t)}}, false)
+	tc.response()
+	tc.cmd(`AUTHENTICATE "XOAUTH2" "`+xoauth2("mjl@mox.example", access)+`"`, `NO (ENCRYPT-NEEDED) "tls required for authentication"`)
+	tc.close()
+
+	// From this machine, accepted on a listener that allows passwords without TLS.
+	tc = start(t, nil, true)
+	if l := tc.response(); !slices.ContainsFunc(l, func(s string) bool { return strings.Contains(s, "OAUTHBEARER XOAUTH2") }) {
+		t.Fatalf("token mechanisms not offered: %v", l)
+	}
+	tc.cmd(`AUTHENTICATE "XOAUTH2" "`+xoauth2("mjl@mox.example", access)+`"`, `OK "authenticated"`)
 	tc.close()
 
 	tc, caps := startTLS(t)

@@ -207,6 +207,7 @@ type conn struct {
 	proxied           bool   // Whether remoteIP came from a PROXY header.
 	baseTLSConfig     *tls.Config
 	noRequireSTARTTLS bool
+	localConn         bool // Whether the peer, a trusted proxy included, is a program on this machine.
 	listenerName      string
 
 	username   string // Set when authenticated.
@@ -237,6 +238,7 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, n
 		remoteIP:          remoteIP,
 		baseTLSConfig:     tlsConfig,
 		noRequireSTARTTLS: noRequireSTARTTLS,
+		localConn:         mox.LocalConn(nc),
 		listenerName:      listenerName,
 	}
 	c.log = mlog.New("managesieve", nil).WithFunc(func() []slog.Attr {
@@ -639,6 +641,13 @@ func (c *conn) xwriteResponse(status, code, msg string) {
 	c.xflush()
 }
 
+// secretsAllowed returns whether the client may send tokens and app passwords:
+// with TLS, or without it from a program on this machine, on a listener that
+// doesn't require TLS for passwords either.
+func (c *conn) secretsAllowed() bool {
+	return c.tls || c.noRequireSTARTTLS && c.localConn
+}
+
 func (c *conn) saslMechanisms() []string {
 	if !c.tls && !c.noRequireSTARTTLS {
 		// Authentication is not allowed before TLS. RFC 5804 section 1.7 allows an
@@ -649,8 +658,8 @@ func (c *conn) saslMechanisms() []string {
 	if c.tls {
 		l = append([]string{"SCRAM-SHA-256-PLUS", "SCRAM-SHA-1-PLUS"}, l...)
 	}
-	// Only with TLS: the token signs in like a password.
-	if c.tls && identity.Enabled() {
+	// The token signs in like a password.
+	if c.secretsAllowed() && identity.Enabled() {
 		l = append(l, "OAUTHBEARER", "XOAUTH2")
 	}
 	return l
@@ -879,8 +888,7 @@ func (c *conn) cmdAuthenticate() {
 		}
 		var err error
 		if store.IsAppPassword(password) {
-			// Also on a listener that allows passwords without TLS.
-			if !c.tls {
+			if !c.secretsAllowed() {
 				xno("ENCRYPT-NEEDED", "tls required for app password")
 			}
 			var ap store.AppPasswordInfo
