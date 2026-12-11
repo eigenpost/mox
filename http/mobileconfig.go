@@ -167,13 +167,15 @@ func MobileConfig(addresses []string, fullName string) ([]byte, error) {
 					"EmailAccountType":        "EmailTypeIMAP",
 					// Comma-separated multiple addresses are not documented at Apple, but seem to
 					// work.
-					"EmailAddress":                           strings.Join(addresses, ","),
-					"IncomingMailServerAuthentication":       "EmailAuthCRAMMD5", // SCRAM not an option at time of writing..
+					"EmailAddress": strings.Join(addresses, ","),
+					// The password itself, inside TLS: SCRAM isn't an option, and the server no
+					// longer offers CRAM-MD5.
+					"IncomingMailServerAuthentication":       "EmailAuthPassword",
 					"IncomingMailServerUsername":             addresses[0],
 					"IncomingMailServerHostName":             config.IMAP.Host.ASCII,
 					"IncomingMailServerPortNumber":           config.IMAP.Port,
 					"IncomingMailServerUseSSL":               config.IMAP.TLSMode == admin.TLSModeImmediate,
-					"OutgoingMailServerAuthentication":       "EmailAuthCRAMMD5", // SCRAM not an option at time of writing...
+					"OutgoingMailServerAuthentication":       "EmailAuthPassword",
 					"OutgoingMailServerHostName":             config.Submission.Host.ASCII,
 					"OutgoingMailServerPortNumber":           config.Submission.Port,
 					"OutgoingMailServerUsername":             addresses[0],

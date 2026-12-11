@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/user"
@@ -30,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/mjl-/autocert"
@@ -44,6 +46,7 @@ import (
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/moxio"
 	"github.com/mjl-/mox/mtasts"
+	"github.com/mjl-/mox/ratelimit"
 	"github.com/mjl-/mox/smtp"
 )
 
@@ -488,6 +491,7 @@ func SetConfig(c *Config) {
 	}
 
 	SetPedantic(c.Static.Pedantic)
+	ratelimit.ExemptLoopback = c.Static.LoopbackUnlimited
 }
 
 // Set pedantic in all packages.
@@ -604,6 +608,45 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 		addErrorf("hostname must be in unicode form %q instead of %q", hostname.Name(), c.Hostname)
 	}
 	c.HostnameDomain = hostname
+
+	c.TrustedProxyPrefixes = nil
+	for _, s := range c.TrustedProxies {
+		var prefix netip.Prefix
+		if strings.Contains(s, "/") {
+			prefix, err = netip.ParsePrefix(s)
+		} else {
+			var addr netip.Addr
+			addr, err = netip.ParseAddr(s)
+			if err == nil && addr.Zone() != "" {
+				err = errors.New("ip address with zone not supported")
+			}
+			prefix = netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen())
+		}
+		if err != nil {
+			addErrorf("parsing trusted proxy %q: %v", s, err)
+			continue
+		}
+		c.TrustedProxyPrefixes = append(c.TrustedProxyPrefixes, prefix.Masked())
+	}
+
+	if c.Identity != nil {
+		for id, client := range c.Identity.Clients {
+			if !IdentityClientIDValid(id) {
+				addErrorf("identity client id %q: must be 1 to 64 characters a-z, 0-9 and '-'", id)
+			}
+			if client.Name == "" {
+				addErrorf("identity client %q: name required", id)
+			}
+			if _, err := bcrypt.Cost([]byte(client.SecretHash)); err != nil {
+				addErrorf("identity client %q: secret hash is not a bcrypt hash: %v", id, err)
+			}
+			for _, o := range client.Origins {
+				if _, err := ParseWebOrigin(o); err != nil {
+					addErrorf("identity client %q: origin %q: %v", id, o, err)
+				}
+			}
+		}
+	}
 
 	if c.HostTLSRPT.Account != "" {
 		tlsrptLocalpart, err := smtp.ParseLocalpart(c.HostTLSRPT.Localpart)
@@ -1231,7 +1274,7 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 	c.ClientSettingDomains = map[dns.Domain]struct{}{}
 	for d, domain := range c.Domains {
 		addDomainErrorf := func(format string, args ...any) {
-			addErrorf(fmt.Sprintf("domain %v: %s", d, fmt.Sprintf(format, args...)))
+			addErrorf("%s", fmt.Sprintf("domain %v: %s", d, fmt.Sprintf(format, args...)))
 		}
 
 		dnsdomain, err := dns.ParseDomain(d)
@@ -1242,6 +1285,12 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 		}
 
 		domain.Domain = dnsdomain
+
+		switch domain.SecondFactor {
+		case "", "optional", "required":
+		default:
+			addDomainErrorf("SecondFactor must be required or optional, not %q", domain.SecondFactor)
+		}
 
 		if domain.ClientSettingsDomain != "" {
 			csd, err := dns.ParseDomain(domain.ClientSettingsDomain)

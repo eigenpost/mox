@@ -68,6 +68,14 @@ any parameters. Followed by the help and usage information for each command.
 	mox config account rm account
 	mox config account disable account message
 	mox config account enable account
+	mox config account system account on|off
+	mox config sendkey add account name
+	mox config sendkey list account
+	mox config sendkey rm account id
+	mox config apppassword list account
+	mox config apppassword rm account id
+	mox config identity client add id name
+	mox config identity client rm id
 	mox config address add address account
 	mox config address rm address
 	mox config domain add [-disabled] domain account [localpart]
@@ -206,10 +214,11 @@ new mail deliveries.
 
 Set new password an account.
 
-The password is read from stdin. Secrets derived from the password, but not the
-password itself, are stored in the account database. The stored secrets are for
-authentication with: scram-sha-256, scram-sha-1, cram-md5, plain text (bcrypt
-hash).
+The password is read from stdin. Values derived from the password, but not the
+password itself, are stored in the account database: a bcrypt hash for plain
+text authentication, and SCRAM keys for scram-sha-256 and scram-sha-1. None of
+them can be used to sign in. CRAM-MD5 isn't offered: its stored secret would sign
+in like the password.
 
 The parameter is an account name, as configured under Accounts in domains.conf
 and as present in the data/accounts/ directory, not a configured email address
@@ -810,6 +819,8 @@ during those commands instead of during "data".
 	usage: mox localserve
 	  -dir string
 	    	configuration storage directory (default "$userconfigdir/mox-localserve")
+	  -hostname string
+	    	host name of the server, also in its self-signed certificate next to localhost, for clients reaching it by another name, e.g. a container's service name. only used when writing configuration, at first launch. (default "localhost")
 	  -initonly
 	    	write configuration files and exit
 	  -ip string
@@ -1002,6 +1013,86 @@ Enable login again for an account.
 Login attempts by the user no long result in an error message.
 
 	usage: mox config account enable account
+
+# mox config account system
+
+Mark an account as a system account, used by software, or not.
+
+The password of a system account is refused on every protocol and sign-in
+method. Its apps submit messages with a send key, see "mox config sendkey add".
+Incoming email is still accepted. Turning it on ends the account's web
+sessions; turning it off makes the password work again.
+
+	usage: mox config account system account on|off
+
+# mox config sendkey add
+
+Add a send key, with which software submits messages as the account.
+
+A send key is used as the password with SASL PLAIN or LOGIN on submission, and
+is refused everywhere else. It works for system accounts, whose password is
+refused. Name the app that will hold it, it shows in login attempts. The key is
+printed once and can't be shown again.
+
+	usage: mox config sendkey add account name
+
+# mox config sendkey list
+
+List the send keys of an account, without the keys.
+
+	usage: mox config sendkey list account
+
+# mox config sendkey rm
+
+Remove a send key of an account. It stops working at once.
+
+The id is listed by "mox config sendkey list".
+
+	usage: mox config sendkey rm account id
+
+# mox config apppassword list
+
+List the app passwords of an account, without their values.
+
+App passwords are made by the person, one per device or mail app, and are used
+as the password on IMAP, submission and ManageSieve (scope mail or both), or
+CalDAV (scope calendar or both).
+
+	usage: mox config apppassword list account
+
+# mox config apppassword rm
+
+Remove an app password of an account. New sign-ins with it fail at once.
+
+The id is listed by "mox config apppassword list".
+
+	usage: mox config apppassword rm account id
+
+# mox config identity client add
+
+Make a client for the identity service and print its secret.
+
+An app configured as client of the identity service trades an account's
+password for tokens, and signs in with those tokens on IMAP, submission,
+ManageSieve and CalDAV. The id is 1 to 64 characters a-z, 0-9 and '-', the name
+shows in the login history.
+
+The secret is printed once and can't be shown again. Only its bcrypt hash goes
+in mox.conf. mox never rewrites mox.conf, so the client is printed for you to
+add to its Identity section, followed by a restart of mox.
+
+	usage: mox config identity client add id name
+
+# mox config identity client rm
+
+End all sessions of an identity service client.
+
+The client's tokens stop working at once, and connections signed in with them
+are closed within a minute. mox never rewrites mox.conf: remove the client from
+the Identity section of mox.conf yourself and restart mox, or the app can sign
+in again. Sessions of clients not in mox.conf also end when mox starts.
+
+	usage: mox config identity client rm id
 
 # mox config address add
 

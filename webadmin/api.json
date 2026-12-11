@@ -743,6 +743,222 @@
 			"Returns": []
 		},
 		{
+			"Name": "AccountSystemSave",
+			"Docs": "AccountSystemSave marks an account as used by software: its password then\nopens nothing, and it submits only with a send key. Turning it on ends the\naccount's web sessions; turning it off makes the password work again.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "system",
+					"Typewords": [
+						"bool"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "SendKeyCreate",
+			"Docs": "SendKeyCreate adds a send key, with which the account can submit messages\nwithout its password. The key is returned only here and can't be shown again.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "name",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "key",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "sendKey",
+					"Typewords": [
+						"SendKeyInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "SendKeys",
+			"Docs": "SendKeys lists an account's send keys, without the keys.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"SendKeyInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "SendKeyRemove",
+			"Docs": "SendKeyRemove removes a send key. It stops working at once.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "id",
+					"Typewords": [
+						"int64"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "AppPasswords",
+			"Docs": "AppPasswords lists an account's app passwords, without their values, oldest\nfirst.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"AppPasswordInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AppPasswordAdd",
+			"Docs": "AppPasswordAdd makes an app password for an account, for the operator's own\ntools, such as an importer that signs in to a mailbox and removes the app\npassword when done. The scope is \"mail\", \"calendar\" or \"both\". The person is\ntold in their Inbox, as for app passwords they make themselves.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "name",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "scope",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"AppPasswordAdded"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AppPasswordRemove",
+			"Docs": "AppPasswordRemove removes an app password of an account. New sign-ins with it\nfail at once.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "id",
+					"Typewords": [
+						"int64"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "Factors",
+			"Docs": "Factors lists an account's second factors (authenticator apps and passkeys):\nnames, types and dates, no secrets.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"FactorInfo"
+					]
+				}
+			]
+		},
+		{
+			"Name": "FactorsReset",
+			"Docs": "FactorsReset removes every second factor and recovery code of an account, for\na person who lost them, after checking who asks. It also ends all the\naccount's sessions and removes its app passwords, and tells the person in their\nInbox.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "DomainSecondFactorSave",
+			"Docs": "DomainSecondFactorSave sets whether accounts of a domain must use a second\nfactor: \"required\" or \"optional\".",
+			"Params": [
+				{
+					"Name": "domainName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "secondFactor",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "AccountSuppressionList",
 			"Docs": "AccountSuppressionList lists the addresses an account's outgoing mail isn't\ndelivered to, as the account's own SuppressionList does.",
 			"Params": [
@@ -3640,6 +3856,13 @@
 					]
 				},
 				{
+					"Name": "SecondFactor",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
 					"Name": "Domain",
 					"Docs": "",
 					"Typewords": [
@@ -4229,6 +4452,13 @@
 					"Docs": "",
 					"Typewords": [
 						"string"
+					]
+				},
+				{
+					"Name": "System",
+					"Docs": "",
+					"Typewords": [
+						"bool"
 					]
 				},
 				{
@@ -5403,6 +5633,151 @@
 					"Typewords": [
 						"[]",
 						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "SendKeyInfo",
+			"Docs": "SendKeyInfo is a send key without its hash, for listing.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Name",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Created",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastUsed",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AppPasswordInfo",
+			"Docs": "AppPasswordInfo is an app password without its hash, for listing.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Name",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Scope",
+					"Docs": "",
+					"Typewords": [
+						"AppPasswordScope"
+					]
+				},
+				{
+					"Name": "Created",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastUsed",
+					"Docs": "Nil until first used.",
+					"Typewords": [
+						"nullable",
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastAddress",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "AppPasswordAdded",
+			"Docs": "AppPasswordAdded is a new app password, with its value, which is shown only\nonce.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Value",
+					"Docs": "Starts with \"epap_\".",
+					"Typewords": [
+						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "FactorInfo",
+			"Docs": "FactorInfo is a factor without its secrets, for listing.",
+			"Fields": [
+				{
+					"Name": "ID",
+					"Docs": "",
+					"Typewords": [
+						"int64"
+					]
+				},
+				{
+					"Name": "Type",
+					"Docs": "",
+					"Typewords": [
+						"FactorType"
+					]
+				},
+				{
+					"Name": "Name",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Created",
+					"Docs": "",
+					"Typewords": [
+						"timestamp"
+					]
+				},
+				{
+					"Name": "LastUsed",
+					"Docs": "Nil until first used.",
+					"Typewords": [
+						"nullable",
+						"timestamp"
 					]
 				}
 			]
@@ -7837,6 +8212,48 @@
 			"Values": null
 		},
 		{
+			"Name": "AppPasswordScope",
+			"Docs": "AppPasswordScope is what an app password may be used for.",
+			"Values": [
+				{
+					"Name": "AppPasswordMail",
+					"Value": "mail",
+					"Docs": "IMAP, submission, ManageSieve."
+				},
+				{
+					"Name": "AppPasswordCalendar",
+					"Value": "calendar",
+					"Docs": "CalDAV."
+				},
+				{
+					"Name": "AppPasswordBoth",
+					"Value": "both",
+					"Docs": ""
+				}
+			]
+		},
+		{
+			"Name": "FactorType",
+			"Docs": "FactorType is the kind of a second factor.",
+			"Values": [
+				{
+					"Name": "FactorTOTP",
+					"Value": "totp",
+					"Docs": "Authenticator app, RFC 6238."
+				},
+				{
+					"Name": "FactorPasskey",
+					"Value": "passkey",
+					"Docs": "WebAuthn credential."
+				},
+				{
+					"Name": "FactorEmail",
+					"Value": "email",
+					"Docs": "A code mailed to an address outside the server."
+				}
+			]
+		},
+		{
 			"Name": "IP",
 			"Docs": "An IP is a single IP address, a slice of bytes.\nFunctions in this package accept either 4-byte (IPv4)\nor 16-byte (IPv6) slices as input.\n\nNote that in this documentation, referring to an\nIP address as an IPv4 address or an IPv6 address\nis a semantic property of the address, not just the\nlength of the byte slice: a 16-byte slice can still\nbe an IPv4 address.",
 			"Values": []
@@ -7879,6 +8296,26 @@
 					"Name": "AuthLoginDisabled",
 					"Value": "logindisabled",
 					"Docs": ""
+				},
+				{
+					"Name": "AuthSystemAccount",
+					"Value": "system",
+					"Docs": "Password used on a system account, whose apps should use a send key."
+				},
+				{
+					"Name": "AuthFactorRequired",
+					"Value": "factorrequired",
+					"Docs": "Main password used on a mail protocol while the account's domain requires a second factor."
+				},
+				{
+					"Name": "AuthFactorAsked",
+					"Value": "factorasked",
+					"Docs": "Right password at the identity service, the second factor asked next; not a failure."
+				},
+				{
+					"Name": "AuthBadFactor",
+					"Value": "badfactor",
+					"Docs": "Wrong authenticator code, recovery code or passkey as the second factor."
 				},
 				{
 					"Name": "AuthError",

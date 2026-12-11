@@ -298,3 +298,42 @@ func fakeCert(t *testing.T, name string, expired bool) tls.Certificate {
 	}
 	return c
 }
+
+// The server checks a proof from the stored keys alone, as from the salted
+// password: same RFC test vectors, same server final message.
+func TestFinishKeys(t *testing.T) {
+	cases := []struct {
+		h                               func() hash.Hash
+		salt, clientFirst, nonce, final string
+		clientFinal, serverFinal        string
+	}{
+		{sha1.New, "QSXCR+Q6sek8bf92", "n,,n=user,r=fyko+d2lbbFgONRv9qkxdawL", "3rfcNHYJY1ZVvWVs7j", "",
+			"c=biws,r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,p=v0X8v3Bz2T0CJGbJQyF0X+HI4Ts=", "v=rmF9pqV8S7suAoZWja4dJRkFsKQ="},
+		{sha256.New, "W22ZaJ0SNY7soEsUEjb6gQ==", "n,,n=user,r=rOprNGfwEbeRWgbNEkqO", "%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0", "",
+			"c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=", "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="},
+	}
+	for _, c := range cases {
+		salt := base64Decode(c.salt)
+		storedKey, serverKey := Keys(c.h, SaltPassword(c.h, "pencil", salt, 4096))
+
+		run := func(storedKey []byte) (string, error) {
+			server, err := NewServer(c.h, []byte(c.clientFirst), nil, false)
+			tcheck(t, err, "newserver")
+			server.serverNonceOverride = c.nonce
+			_, err = server.ServerFirst(4096, salt)
+			tcheck(t, err, "server first")
+			return server.FinishKeys([]byte(c.clientFinal), storedKey, serverKey)
+		}
+		serverFinal, err := run(storedKey)
+		tcheck(t, err, "finish keys")
+		if serverFinal != c.serverFinal {
+			t.Fatalf("got server final %q, want %q", serverFinal, c.serverFinal)
+		}
+
+		// Keys from another password refuse the same proof.
+		otherStored, _ := Keys(c.h, SaltPassword(c.h, "pencil2", salt, 4096))
+		if _, err := run(otherStored); !errors.Is(err, ErrInvalidProof) {
+			t.Fatalf("got err %v, want ErrInvalidProof", err)
+		}
+	}
+}

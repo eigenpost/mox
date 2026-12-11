@@ -34,6 +34,7 @@ import (
 	"github.com/mjl-/mox/caldavsrv"
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dns"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/imapserver"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -674,6 +675,15 @@ func portServes(name string, l config.Listener) map[int]*serve {
 		redirectToTrailingSlash(srv, accountHostMatch, "account", path)
 	}
 
+	// The identity service is for apps on the same hosts as the admin pages, such as
+	// a webmail next to mox, not for the public.
+	identityServe := func(srv *serve, forwarded bool) {
+		if mox.Conf.Static.Identity != nil && !slices.Contains(srv.Kinds, "identity") {
+			srv.Kinds = append(srv.Kinds, "identity")
+			srv.ServiceHandle("identity", listenerHostMatch, identity.Path, mox.SafeHeaders(identity.Handler(forwarded)))
+		}
+	}
+
 	if l.AdminHTTP.Enabled {
 		port := config.Port(l.AdminHTTP.Port, 80)
 		path := "/admin/"
@@ -684,6 +694,7 @@ func portServes(name string, l config.Listener) map[int]*serve {
 		handler := mox.SafeHeaders(http.StripPrefix(strings.TrimRight(path, "/"), http.HandlerFunc(webadmin.Handler(path, l.AdminHTTP.Forwarded))))
 		srv.ServiceHandle("admin", listenerHostMatch, path, handler)
 		redirectToTrailingSlash(srv, listenerHostMatch, "admin", path)
+		identityServe(srv, l.AdminHTTP.Forwarded)
 		ensureACMEHTTP01(srv)
 	}
 	if l.AdminHTTPS.Enabled {
@@ -696,6 +707,7 @@ func portServes(name string, l config.Listener) map[int]*serve {
 		handler := mox.SafeHeaders(http.StripPrefix(strings.TrimRight(path, "/"), http.HandlerFunc(webadmin.Handler(path, l.AdminHTTPS.Forwarded))))
 		srv.ServiceHandle("admin", listenerHostMatch, path, handler)
 		redirectToTrailingSlash(srv, listenerHostMatch, "admin", path)
+		identityServe(srv, l.AdminHTTPS.Forwarded)
 	}
 
 	maxMsgSize := l.SMTPMaxMessageSize

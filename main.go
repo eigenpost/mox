@@ -54,6 +54,7 @@ import (
 	"github.com/mjl-/mox/dmarcrpt"
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/dnsbl"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -150,6 +151,14 @@ var commands = []struct {
 	{"config account rm", cmdConfigAccountRemove},
 	{"config account disable", cmdConfigAccountDisable},
 	{"config account enable", cmdConfigAccountEnable},
+	{"config account system", cmdConfigAccountSystem},
+	{"config sendkey add", cmdConfigSendkeyAdd},
+	{"config sendkey list", cmdConfigSendkeyList},
+	{"config sendkey rm", cmdConfigSendkeyRemove},
+	{"config apppassword list", cmdConfigApppasswordList},
+	{"config apppassword rm", cmdConfigApppasswordRemove},
+	{"config identity client add", cmdConfigIdentityClientAdd},
+	{"config identity client rm", cmdConfigIdentityClientRemove},
 	{"config address add", cmdConfigAddressAdd},
 	{"config address rm", cmdConfigAddressRemove},
 	{"config domain add", cmdConfigDomainAdd},
@@ -596,8 +605,7 @@ func printClientConfig(d dns.Domain) {
 To prevent authentication mechanism downgrade attempts that may result in
 clients sending plain text passwords to a MitM, clients should always be
 explicitly configured with the most secure authentication mechanism supported,
-the first of: SCRAM-SHA-256-PLUS, SCRAM-SHA-1-PLUS, SCRAM-SHA-256, SCRAM-SHA-1,
-CRAM-MD5.
+the first of: SCRAM-SHA-256-PLUS, SCRAM-SHA-1-PLUS, SCRAM-SHA-256, SCRAM-SHA-1.
 `)
 }
 
@@ -1061,6 +1069,231 @@ func ctlcmdConfigAccountDisabled(ctl *ctl, account, loginDisabled string) {
 	ctl.xwrite("accountdisabled")
 	ctl.xwrite(account)
 	ctl.xwrite(loginDisabled)
+	ctl.xreadok()
+}
+
+func cmdConfigAccountSystem(c *cmd) {
+	c.params = "account on|off"
+	c.help = `Mark an account as a system account, used by software, or not.
+
+The password of a system account is refused on every protocol and sign-in
+method. Its apps submit messages with a send key, see "mox config sendkey add".
+Incoming email is still accepted. Turning it on ends the account's web
+sessions; turning it off makes the password work again.
+`
+	args := c.Parse()
+	if len(args) != 2 || args[1] != "on" && args[1] != "off" {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	ctlcmdConfigAccountSystem(xctl(), args[0], args[1] == "on")
+	fmt.Printf("system account %s\n", args[1])
+}
+
+func ctlcmdConfigAccountSystem(ctl *ctl, account string, system bool) {
+	ctl.xwrite("accountsystem")
+	ctl.xwrite(account)
+	ctl.xwrite(fmt.Sprint(system))
+	ctl.xreadok()
+}
+
+func cmdConfigIdentityClientAdd(c *cmd) {
+	c.params = "id name"
+	c.help = `Make a client for the identity service and print its secret.
+
+An app configured as client of the identity service trades an account's
+password for tokens, and signs in with those tokens on IMAP, submission,
+ManageSieve and CalDAV. The id is 1 to 64 characters a-z, 0-9 and '-', the name
+shows in the login history.
+
+The secret is printed once and can't be shown again. Only its bcrypt hash goes
+in mox.conf. mox never rewrites mox.conf, so the client is printed for you to
+add to its Identity section, followed by a restart of mox.
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+	id, name := args[0], args[1]
+	if !mox.IdentityClientIDValid(id) {
+		log.Fatalf("client id must be 1 to 64 characters a-z, 0-9 and '-'")
+	}
+	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
+		log.Fatalf("name must be a single non-empty line")
+	}
+	secret, hash := xidentityClientSecret()
+	fmt.Printf(`Client secret, shown only now, for the app:
+
+	%s
+
+Add the client to mox.conf, then restart mox:
+
+Identity:
+	Clients:
+		%s:
+			Name: %s
+			SecretHash: %s
+
+If mox.conf already has an Identity section with Clients, add only the client
+under it.
+`, secret, id, name, hash)
+}
+
+// xidentityClientSecret returns a new client secret and its bcrypt hash.
+func xidentityClientSecret() (secret, hash string) {
+	buf := make([]byte, 32)
+	_, err := cryptorand.Read(buf)
+	xcheckf(err, "reading random bytes")
+	secret = identity.ClientSecretPrefix + base64.RawURLEncoding.EncodeToString(buf)
+	h, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
+	xcheckf(err, "hashing secret")
+	return secret, string(h)
+}
+
+func cmdConfigIdentityClientRemove(c *cmd) {
+	c.params = "id"
+	c.help = `End all sessions of an identity service client.
+
+The client's tokens stop working at once, and connections signed in with them
+are closed within a minute. mox never rewrites mox.conf: remove the client from
+the Identity section of mox.conf yourself and restart mox, or the app can sign
+in again. Sessions of clients not in mox.conf also end when mox starts.
+`
+	args := c.Parse()
+	if len(args) != 1 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	n := ctlcmdConfigIdentityClientRemove(xctl(), args[0])
+	fmt.Printf("%s sessions ended\nnow remove client %q from mox.conf and restart mox\n", n, args[0])
+}
+
+func ctlcmdConfigIdentityClientRemove(ctl *ctl, id string) string {
+	ctl.xwrite("identityclientrm")
+	ctl.xwrite(id)
+	ctl.xreadok()
+	return ctl.xread()
+}
+
+func cmdConfigSendkeyAdd(c *cmd) {
+	c.params = "account name"
+	c.help = `Add a send key, with which software submits messages as the account.
+
+A send key is used as the password with SASL PLAIN or LOGIN on submission, and
+is refused everywhere else. It works for system accounts, whose password is
+refused. Name the app that will hold it, it shows in login attempts. The key is
+printed once and can't be shown again.
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	fmt.Println(ctlcmdConfigSendkeyAdd(xctl(), args[0], args[1]))
+}
+
+func ctlcmdConfigSendkeyAdd(ctl *ctl, account, name string) string {
+	ctl.xwrite("sendkeyadd")
+	ctl.xwrite(account)
+	ctl.xwrite(name)
+	ctl.xreadok()
+	return ctl.xread()
+}
+
+func cmdConfigSendkeyList(c *cmd) {
+	c.params = "account"
+	c.help = `List the send keys of an account, without the keys.
+`
+	args := c.Parse()
+	if len(args) != 1 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	ctlcmdConfigSendkeyList(xctl(), args[0])
+}
+
+func ctlcmdConfigSendkeyList(ctl *ctl, account string) {
+	ctl.xwrite("sendkeylist")
+	ctl.xwrite(account)
+	ctl.xreadok()
+	ctl.xstreamto(os.Stdout)
+}
+
+func cmdConfigSendkeyRemove(c *cmd) {
+	c.params = "account id"
+	c.help = `Remove a send key of an account. It stops working at once.
+
+The id is listed by "mox config sendkey list".
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+	id, err := strconv.ParseInt(args[1], 10, 64)
+	xcheckf(err, "parsing id")
+
+	mustLoadConfig()
+	ctlcmdConfigSendkeyRemove(xctl(), args[0], id)
+	fmt.Println("send key removed")
+}
+
+func ctlcmdConfigSendkeyRemove(ctl *ctl, account string, id int64) {
+	ctl.xwrite("sendkeyrm")
+	ctl.xwrite(account)
+	ctl.xwrite(fmt.Sprint(id))
+	ctl.xreadok()
+}
+
+func cmdConfigApppasswordList(c *cmd) {
+	c.params = "account"
+	c.help = `List the app passwords of an account, without their values.
+
+App passwords are made by the person, one per device or mail app, and are used
+as the password on IMAP, submission and ManageSieve (scope mail or both), or
+CalDAV (scope calendar or both).
+`
+	args := c.Parse()
+	if len(args) != 1 {
+		c.Usage()
+	}
+
+	mustLoadConfig()
+	ctlcmdConfigApppasswordList(xctl(), args[0])
+}
+
+func ctlcmdConfigApppasswordList(ctl *ctl, account string) {
+	ctl.xwrite("apppasswordlist")
+	ctl.xwrite(account)
+	ctl.xreadok()
+	ctl.xstreamto(os.Stdout)
+}
+
+func cmdConfigApppasswordRemove(c *cmd) {
+	c.params = "account id"
+	c.help = `Remove an app password of an account. New sign-ins with it fail at once.
+
+The id is listed by "mox config apppassword list".
+`
+	args := c.Parse()
+	if len(args) != 2 {
+		c.Usage()
+	}
+	id, err := strconv.ParseInt(args[1], 10, 64)
+	xcheckf(err, "parsing id")
+
+	mustLoadConfig()
+	ctlcmdConfigApppasswordRemove(xctl(), args[0], id)
+	fmt.Println("app password removed")
+}
+
+func ctlcmdConfigApppasswordRemove(ctl *ctl, account string, id int64) {
+	ctl.xwrite("apppasswordrm")
+	ctl.xwrite(account)
+	ctl.xwrite(fmt.Sprint(id))
 	ctl.xreadok()
 }
 
@@ -1828,10 +2061,11 @@ func cmdSetaccountpassword(c *cmd) {
 	c.params = "account"
 	c.help = `Set new password an account.
 
-The password is read from stdin. Secrets derived from the password, but not the
-password itself, are stored in the account database. The stored secrets are for
-authentication with: scram-sha-256, scram-sha-1, cram-md5, plain text (bcrypt
-hash).
+The password is read from stdin. Values derived from the password, but not the
+password itself, are stored in the account database: a bcrypt hash for plain
+text authentication, and SCRAM keys for scram-sha-256 and scram-sha-1. None of
+them can be used to sign in. CRAM-MD5 isn't offered: its stored secret would sign
+in like the password.
 
 The parameter is an account name, as configured under Accounts in domains.conf
 and as present in the data/accounts/ directory, not a configured email address

@@ -276,6 +276,10 @@ func TestCtl(t *testing.T) {
 	testctl(func(xctl *ctl) {
 		ctlcmdConfigDomainAdd(xctl, false, dns.Domain{ASCII: "mox2.example"}, "mjl", "")
 	})
+	// New domains require a second factor.
+	if d, ok := mox.Conf.Domain(dns.Domain{ASCII: "mox2.example"}); !ok || d.SecondFactor != "required" {
+		t.Fatalf("new domain: second factor %q", d.SecondFactor)
+	}
 
 	// "accountadd"
 	testctl(func(xctl *ctl) {
@@ -315,10 +319,87 @@ func TestCtl(t *testing.T) {
 		ctlcmdConfigAccountDisabled(xctl, "mjl2", "")
 	})
 
+	// "accountsystem"
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigAccountSystem(xctl, "mjl2", true)
+	})
+	if acc, ok := mox.Conf.Account("mjl2"); !ok || !acc.System {
+		t.Fatalf("account not marked system")
+	}
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigAccountSystem(xctl, "mjl2", false)
+	})
+	if acc, ok := mox.Conf.Account("mjl2"); !ok || acc.System {
+		t.Fatalf("account still marked system")
+	}
+
+	// "sendkeyadd", "sendkeylist", "sendkeyrm"
+	var sendKey string
+	testctl(func(xctl *ctl) {
+		sendKey = ctlcmdConfigSendkeyAdd(xctl, "mjl2", "website")
+	})
+	if !store.IsSendKey(sendKey) {
+		t.Fatalf("send key %q", sendKey)
+	}
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigSendkeyList(xctl, "mjl2")
+	})
+	acc2, err := store.OpenAccount(pkglog, "mjl2", false)
+	tcheck(t, err, "open account")
+	keys, err := acc2.SendKeys(ctxbg)
+	tcheck(t, err, "list send keys")
+	err = acc2.Close()
+	tcheck(t, err, "close account")
+	if len(keys) != 1 || keys[0].Name != "website" {
+		t.Fatalf("send keys %v", keys)
+	}
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigSendkeyRemove(xctl, "mjl2", keys[0].ID)
+	})
+
+	// "apppasswordlist", "apppasswordrm"
+	_, phone, err := store.AppPasswordCreate(ctxbg, "mjl2", "phone", store.AppPasswordMail)
+	tcheck(t, err, "create app password")
+	_, _, err = store.AppPasswordCreate(ctxbg, "mjl2", "tablet", store.AppPasswordCalendar)
+	tcheck(t, err, "create app password")
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigApppasswordList(xctl, "mjl2")
+	})
+	testctl(func(xctl *ctl) {
+		ctlcmdConfigApppasswordRemove(xctl, "mjl2", phone.ID)
+	})
+	aps, err := store.AppPasswords(ctxbg, "mjl2")
+	tcheck(t, err, "list app passwords")
+	if len(aps) != 1 || aps[0].Name != "tablet" {
+		t.Fatalf("app passwords after rm: %v", aps)
+	}
+
+	// "identityclientrm"
+	webmailSession, _, err := store.IdentitySessionAdd(ctxbg, "webmail", "mjl2", "mjl2@mox2.example", "", "")
+	tcheck(t, err, "add identity session")
+	appSession, _, err := store.IdentitySessionAdd(ctxbg, "app", "mjl2", "mjl2@mox2.example", "", "")
+	tcheck(t, err, "add identity session")
+	testctl(func(xctl *ctl) {
+		if n := ctlcmdConfigIdentityClientRemove(xctl, "app"); n != "1" {
+			t.Fatalf("identity client rm ended %s sessions, expected 1", n)
+		}
+	})
+	if !store.IdentitySessionEnded(appSession.SessionID) || store.IdentitySessionEnded(webmailSession.SessionID) {
+		t.Fatalf("identity client rm ended the wrong sessions")
+	}
+
 	// "accountrm"
 	testctl(func(xctl *ctl) {
 		ctlcmdConfigAccountRemove(xctl, "mjl2")
 	})
+	// Removing an account ends its identity sessions.
+	if !store.IdentitySessionEnded(webmailSession.SessionID) {
+		t.Fatalf("identity session not ended after account removal")
+	}
+	// And removes its app passwords.
+	if aps, err := store.AppPasswords(ctxbg, "mjl2"); err != nil || len(aps) != 0 {
+		t.Fatalf("app passwords after account removal: %v %v", aps, err)
+	}
 
 	// "domaindisabled"
 	testctl(func(xctl *ctl) {

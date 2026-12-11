@@ -943,12 +943,12 @@ EOF
 			for _, r := range records {
 				instr += fmt.Sprintf("\t_25._tcp.%s. TLSA %s\n", pubDom.ASCII, r)
 			}
-			addf(&r.DANE.Instructions, instr)
+			addf(&r.DANE.Instructions, "%s", instr)
 		} else {
 			addf(&r.DANE.Warnings, "DANE not configured: no static TLS host keys.")
 
 			instr := "Add static TLS keys for use with DANE to mox.conf under: Listeners, public, TLS, HostPrivateKeyFiles.\n\nIf automatic TLS certificate management with ACME is configured, run \"mox config ensureacmehostprivatekeys\" to generate static TLS keys and to print a snippet for \"HostPrivateKeyFiles\" for inclusion in mox.conf.\n\nIf TLS keys and certificates are managed externally, configure the TLS keys manually under \"HostPrivateKeyFiles\" in mox.conf, and make sure new TLS keys are not generated for each new certificate (look for an option to \"reuse private keys\" when doing ACME). Important: Before using new TLS keys, corresponding new DANE (TLSA) DNS records must be published (taking TTL into account to let the previous records expire). Using new TLS keys without updating DANE (TLSA) DNS records will cause DANE verification failures, breaking incoming deliveries.\n\nWith \"HostPrivateKeyFiles\" configured, DNS records for DANE based on those TLS keys will be suggested, and future DNS checks will look for those DNS records. Once those DNS records are published, DANE is active for all domains with an MX record pointing to the host."
-			addf(&r.DANE.Instructions, instr)
+			addf(&r.DANE.Instructions, "%s", instr)
 		}
 	}()
 
@@ -1193,9 +1193,9 @@ EOF
 			addf(&r.DMARC.Instructions, `Configure a DMARC destination in domain in config file.`)
 		}
 		instr := fmt.Sprintf("Ensure a DNS TXT record like the following exists:\n\n\t_dmarc.%s TXT %s\n\nYou can start with testing mode by replacing p=reject with p=none. You can also request for the policy to be applied to a percentage of emails instead of all, by adding pct=X, with X between 0 and 100. Keep in mind that receiving mail servers will apply some anti-spam assessment regardless of the policy and whether it is applied to the message. The ruf= part requests daily aggregate reports to be sent to the specified address, which is automatically configured and reports automatically analyzed.", domain.ASCII+".", mox.TXTStrings(dmarcr.String()))
-		addf(&r.DMARC.Instructions, instr)
+		addf(&r.DMARC.Instructions, "%s", instr)
 		if extInstr != "" {
-			addf(&r.DMARC.Instructions, extInstr)
+			addf(&r.DMARC.Instructions, "%s", extInstr)
 		}
 	}()
 
@@ -1265,7 +1265,7 @@ HostTLSRPT:
 		} else {
 			addf(&result.Errors, `Configure a TLSRPT destination for the domain (through the admin web interface or by editing the domains.conf config file, adding a TLSRPT section) and check again for instructions for the TLSRPT DNS record.`)
 		}
-		addf(&result.Instructions, instr)
+		addf(&result.Instructions, "%s", instr)
 	}
 
 	// Host TLSRPT
@@ -1362,19 +1362,19 @@ The _mta-sts DNS TXT record has an "id" field. The id serves as a version of the
 
 When enabling MTA-STS, or updating a policy, always update the policy first (through a configuration change and reload/restart), and the DNS record second.
 `
-		addf(&r.MTASTS.Instructions, intro)
+		addf(&r.MTASTS.Instructions, "%s", intro)
 
 		addf(&r.MTASTS.Instructions, `Enable a policy through the configuration file. For new deployments, it is best to start with mode "testing" while enabling TLSRPT. Start with a short "max_age", so updates to your policy are picked up quickly. When confidence in the deployment is high enough, switch to "enforce" mode and a longer "max age". A max age in the order of weeks is recommended. If you foresee a change to your setup in the future, requiring different policies or MX records, you may want to dial back the "max age" ahead of time, similar to how you would handle TTL's in DNS record updates.`)
 
 		host := fmt.Sprintf("Ensure DNS CNAME/A/AAAA records exist that resolves mta-sts.%s to this mail server. For example:\n\n\tmta-sts.%s CNAME %s\n\n", domain.ASCII, domain.ASCII+".", mox.Conf.Static.HostnameDomain.ASCII+".")
-		addf(&r.MTASTS.Instructions, host)
+		addf(&r.MTASTS.Instructions, "%s", host)
 
 		mtastsr := mtasts.Record{
 			Version: "STSv1",
 			ID:      time.Now().Format("20060102T150405"),
 		}
 		dns := fmt.Sprintf("Ensure a DNS TXT record like the following exists:\n\n\t_mta-sts.%s TXT %s\n\nConfigure the ID in the configuration file, it must be of the form [a-zA-Z0-9]{1,31}. It represents the version of the policy. For each policy change, you must change the ID to a new unique value. You could use a timestamp like 20220621T123000. When this field exists, an SMTP server will fetch a policy at https://mta-sts.%s/.well-known/mta-sts.txt. This policy is served by mox.", domain.ASCII+".", mox.TXTStrings(mtastsr.String()), domain.Name())
-		addf(&r.MTASTS.Instructions, dns)
+		addf(&r.MTASTS.Instructions, "%s", dns)
 	}()
 
 	// SRVConf
@@ -1459,7 +1459,7 @@ When enabling MTA-STS, or updating a policy, always update the policy first (thr
 				addf(&r.SRVConf.Errors, "Unexpected SRV record(s) for %q: %s", name, strings.Join(srvs, ", "))
 			}
 		}
-		addf(&r.SRVConf.Instructions, instr)
+		addf(&r.SRVConf.Instructions, "%s", instr)
 	}()
 
 	// Autoconf
@@ -2012,6 +2012,12 @@ func (Admin) SetPassword(ctx context.Context, accountName, password string) {
 	if len(password) < 8 {
 		xusererrorf(ctx, "message must be at least 8 characters")
 	}
+	if store.IsSendKey(password) {
+		xusererrorf(ctx, "password must not start with %q", store.SendKeyPrefix)
+	}
+	if store.IsAppPassword(password) {
+		xusererrorf(ctx, "password must not start with %q", store.AppPasswordPrefix)
+	}
 	acc, err := store.OpenAccount(log, accountName, false)
 	xcheckf(ctx, err, "open account")
 	defer func() {
@@ -2052,6 +2058,161 @@ func (Admin) AccountLoginDisabledSave(ctx context.Context, accountName string, l
 
 	err = acc.SessionsClear(ctx, log)
 	xcheckf(ctx, err, "removing current sessions")
+}
+
+// AccountSystemSave marks an account as used by software: its password then
+// opens nothing, and it submits only with a send key. Turning it on ends the
+// account's web sessions; turning it off makes the password work again.
+func (Admin) AccountSystemSave(ctx context.Context, accountName string, system bool) {
+	log := pkglog.WithContext(ctx)
+	xcheckaccount(ctx, accountName)
+
+	acc, err := store.OpenAccount(log, accountName, false)
+	xcheckf(ctx, err, "open account")
+	defer func() {
+		err := acc.Close()
+		log.Check(err, "closing account")
+	}()
+
+	err = admin.AccountSave(ctx, accountName, func(acc *config.Account) {
+		acc.System = system
+	})
+	xcheckf(ctx, err, "saving system account")
+
+	if system {
+		err = acc.SessionsClear(ctx, log)
+		xcheckf(ctx, err, "removing current sessions")
+	}
+}
+
+// xopenAccount opens a configured account, failing with a user error for an
+// unknown one. The caller closes it.
+func xopenAccount(ctx context.Context, accountName string) *store.Account {
+	xcheckaccount(ctx, accountName)
+	acc, err := store.OpenAccount(pkglog.WithContext(ctx), accountName, false)
+	xcheckf(ctx, err, "open account")
+	return acc
+}
+
+// xcheckSendKeyErr turns a send key's refusals into user errors.
+func xcheckSendKeyErr(ctx context.Context, err error, action string) {
+	if errors.Is(err, store.ErrSendKeyName) || errors.Is(err, store.ErrSendKeyExists) || errors.Is(err, store.ErrSendKeyUnknown) {
+		xcheckuserf(ctx, err, "%s", action)
+	}
+	xcheckf(ctx, err, "%s", action)
+}
+
+// SendKeyCreate adds a send key, with which the account can submit messages
+// without its password. The key is returned only here and can't be shown again.
+func (Admin) SendKeyCreate(ctx context.Context, accountName, name string) (key string, sendKey store.SendKeyInfo) {
+	acc := xopenAccount(ctx, accountName)
+	defer func() {
+		err := acc.Close()
+		pkglog.WithContext(ctx).Check(err, "closing account")
+	}()
+	key, sendKey, err := acc.SendKeyCreate(ctx, name)
+	xcheckSendKeyErr(ctx, err, "creating send key")
+	return key, sendKey
+}
+
+// SendKeys lists an account's send keys, without the keys.
+func (Admin) SendKeys(ctx context.Context, accountName string) []store.SendKeyInfo {
+	acc := xopenAccount(ctx, accountName)
+	defer func() {
+		err := acc.Close()
+		pkglog.WithContext(ctx).Check(err, "closing account")
+	}()
+	l, err := acc.SendKeys(ctx)
+	xcheckf(ctx, err, "listing send keys")
+	return l
+}
+
+// SendKeyRemove removes a send key. It stops working at once.
+func (Admin) SendKeyRemove(ctx context.Context, accountName string, id int64) {
+	acc := xopenAccount(ctx, accountName)
+	defer func() {
+		err := acc.Close()
+		pkglog.WithContext(ctx).Check(err, "closing account")
+	}()
+	err := acc.SendKeyRemove(ctx, id)
+	xcheckSendKeyErr(ctx, err, "removing send key")
+}
+
+// AppPasswords lists an account's app passwords, without their values, oldest
+// first.
+func (Admin) AppPasswords(ctx context.Context, accountName string) []store.AppPasswordInfo {
+	xcheckaccount(ctx, accountName)
+	l, err := store.AppPasswords(ctx, accountName)
+	xcheckf(ctx, err, "listing app passwords")
+	return l
+}
+
+// AppPasswordAdded is a new app password, with its value, which is shown only
+// once.
+type AppPasswordAdded struct {
+	ID    int64
+	Value string // Starts with "epap_".
+}
+
+// AppPasswordAdd makes an app password for an account, for the operator's own
+// tools, such as an importer that signs in to a mailbox and removes the app
+// password when done. The scope is "mail", "calendar" or "both". The person is
+// told in their Inbox, as for app passwords they make themselves.
+func (Admin) AppPasswordAdd(ctx context.Context, accountName, name, scope string) AppPasswordAdded {
+	log := pkglog.WithContext(ctx)
+	xcheckaccount(ctx, accountName)
+	value, ap, err := store.AppPasswordCreate(ctx, accountName, name, store.AppPasswordScope(scope))
+	if errors.Is(err, store.ErrAppPasswordName) || errors.Is(err, store.ErrAppPasswordScope) || errors.Is(err, store.ErrAppPasswordExists) {
+		xcheckuserf(ctx, err, "adding app password")
+	}
+	xcheckf(ctx, err, "adding app password")
+	log.Info("app password added by administrator", slog.String("account", accountName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)), slog.Int64("id", ap.ID))
+	store.AppPasswordCreatedAlert(log, accountName, ap, true, "", "")
+	return AppPasswordAdded{ap.ID, value}
+}
+
+// AppPasswordRemove removes an app password of an account. New sign-ins with it
+// fail at once.
+func (Admin) AppPasswordRemove(ctx context.Context, accountName string, id int64) {
+	xcheckaccount(ctx, accountName)
+	err := store.AppPasswordRemove(ctx, accountName, id)
+	if errors.Is(err, store.ErrAppPasswordUnknown) {
+		xcheckuserf(ctx, err, "removing app password")
+	}
+	xcheckf(ctx, err, "removing app password")
+}
+
+// Factors lists an account's second factors (authenticator apps and passkeys):
+// names, types and dates, no secrets.
+func (Admin) Factors(ctx context.Context, accountName string) []store.FactorInfo {
+	xcheckaccount(ctx, accountName)
+	l, err := store.FactorInfos(ctx, accountName)
+	xcheckf(ctx, err, "listing factors")
+	return l
+}
+
+// FactorsReset removes every second factor and recovery code of an account, for
+// a person who lost them, after checking who asks. It also ends all the
+// account's sessions and removes its app passwords, and tells the person in their
+// Inbox.
+func (Admin) FactorsReset(ctx context.Context, accountName string) {
+	log := pkglog.WithContext(ctx)
+	xcheckaccount(ctx, accountName)
+	err := store.FactorsReset(ctx, log, accountName)
+	xcheckf(ctx, err, "resetting second factors")
+}
+
+// DomainSecondFactorSave sets whether accounts of a domain must use a second
+// factor: "required" or "optional".
+func (Admin) DomainSecondFactorSave(ctx context.Context, domainName, secondFactor string) {
+	if secondFactor != "required" && secondFactor != "optional" {
+		xusererrorf(ctx, "second factor must be required or optional")
+	}
+	err := admin.DomainSave(ctx, domainName, func(domain *config.Domain) error {
+		domain.SecondFactor = secondFactor
+		return nil
+	})
+	xcheckf(ctx, err, "saving second factor setting")
 }
 
 // xcheckaccount fails with a user error for an account that isn't configured.

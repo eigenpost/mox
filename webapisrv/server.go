@@ -439,7 +439,7 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			la.Result = store.AuthBadCredentials
 			msg := "use http basic auth with email address as username"
 			if errors.Is(err, store.ErrLoginDisabled) {
-				la.Result = store.AuthLoginDisabled
+				la.Result = store.LoginRefusedResult(err)
 				msg = "login is disabled for this account"
 			}
 			w.Header().Set("WWW-Authenticate", "Basic realm=webapi")
@@ -450,6 +450,17 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	la.AccountName = acc.Name
+	// While the account's domain requires a second factor, the main password alone
+	// would get around it. The password was right, so this is not counted as a
+	// failed attempt, nor does it reset the count.
+	if err := store.PasswordLoginRefused(acc.Name); err != nil {
+		log.Debug("http basic authentication with main password refused, second factor required")
+		metricResults.WithLabelValues(fn, "badauth").Inc()
+		la.Result = store.LoginRefusedResult(err)
+		w.Header().Set("WWW-Authenticate", "Basic realm=webapi")
+		http.Error(w, "401 - unauthorized - second factor required, use an app password", http.StatusUnauthorized)
+		return
+	}
 	la.Result = store.AuthSuccess
 	mox.LimiterFailedAuth.Reset(remoteIP, t0)
 

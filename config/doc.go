@@ -807,6 +807,65 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	# (optional)
 	QuotaMessageSize: 0
 
+	# Exempt connections from loopback addresses (127.0.0.0/8 and ::1) from the per-IP
+	# limits on connections, connection rate and failed authentication attempts. For a
+	# webmail or other trusted service on the same machine that connects for many
+	# users at once and limits sign-in attempts per client itself: without this, the
+	# failed sign-ins of all its users add up on one loopback IP, and once over the
+	# limit every connection from it is refused, locking all its users out. A client
+	# address passed on by a trusted proxy (see TrustedProxies) is never exempt, even
+	# when it is a loopback address. (optional)
+	LoopbackUnlimited: false
+
+	# IP addresses and networks (CIDR, e.g. 127.0.0.1 or 10.0.0.0/8) of proxies that
+	# connect on behalf of clients, such as a webmail on the same machine. Connections
+	# from these addresses to IMAP, IMAPS, Submission, Submissions and ManageSieve
+	# must start with a PROXY protocol version 2 header (binary, TCP over IPv4 or
+	# IPv6), which gives the client address used for logging, login history, rate
+	# limits and blocking after failed authentication attempts. A connection without a
+	# valid header is closed. A header with the LOCAL command keeps the proxy's own
+	# address. SMTP delivery on port 25 never reads a header. CalDAV believes the
+	# first address in the X-Forwarded-For HTTP header of requests from these
+	# addresses. (optional)
+	TrustedProxies:
+		-
+
+	# Identity service: lets the listed apps trade an account's password for tokens,
+	# and sign in with those tokens instead of the password. Endpoints are served
+	# under /identity/ on every listener with AdminHTTP or AdminHTTPS: token
+	# (password, refresh_token, factor, passkey_options and passkey grants), revoke,
+	# keys, app-passwords/ and factors/ (second factors: authenticator apps, passkeys
+	# and recovery codes; an account with a factor signs in with the password and the
+	# factor, or with a passkey alone). Access tokens are signed with an Ed25519 key
+	# kept in the data directory as identity.key, authenticator app secrets are sealed
+	# with a key in identity-factor.key, both included in backups. Access tokens are
+	# accepted with SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve
+	# once TLS is active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP
+	# delivery or the account and admin web pages. If absent, there are no endpoints
+	# and no token sign-in. (optional)
+	Identity:
+
+		# Apps that may trade a password for tokens, keyed by client id: 1 to 64
+		# characters a-z, 0-9 and '-'. Add one with 'mox config identity client add',
+		# which prints the secret once. After removing a client, its sessions end at the
+		# next start, or at once with 'mox config identity client rm'. (optional)
+		Clients:
+			x:
+
+				# Name of the app, shown as the client of its sign-ins in the login history.
+				Name:
+
+				# Bcrypt hash of the client secret, which the app sends with HTTP basic
+				# authentication to the token and revoke endpoints.
+				SecretHash:
+
+				# Web origins of the app, each https://host or https://host:port (http only for
+				# localhost, during development), for passkeys (WebAuthn). The app sends the
+				# origin and relying party id of a passkey ceremony; the origin must be one of
+				# these, the relying party id its host or a parent domain of it. (optional)
+				Origins:
+					-
+
 # domains.conf
 
 	# NOTE: This config file is in 'sconf' format. Indent with tabs. Comments must be
@@ -1052,6 +1111,17 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 					# message From header. (optional)
 					AllowMsgFrom: false
 
+			# Whether accounts of this domain (the account's Domain) must use a second factor:
+			# required or optional. Empty means optional. Only with the identity service
+			# configured. While required, the main password of such an account signs in only
+			# at the identity service, which asks for the second factor, and is refused on
+			# IMAP, Submission, ManageSieve, CalDAV, the webmail and account web pages and the
+			# webapi: mail apps use app passwords, Eigenpost's apps tokens and software send
+			# keys. An account without a factor yet gets tokens that only work to set one up.
+			# Domains added with 'mox config domain add' or the admin pages are written as
+			# required. (optional)
+			SecondFactor:
+
 	# Accounts represent mox users, each with a password and email address(es) to
 	# which email can be delivered (possibly at different domains). Each account has
 	# its own on-disk directory holding its messages and index database. An account
@@ -1113,6 +1183,12 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 			# deliveries for addresses of this account are still accepted as normal.
 			# (optional)
 			LoginDisabled:
+
+			# A system account is used by software, not a person: its password is refused on
+			# every protocol and sign-in method, as with LoginDisabled. It can still submit
+			# messages with one of its send keys. Incoming deliveries are accepted as normal.
+			# (optional)
+			System: false
 
 			# Default domain for account. Deprecated behaviour: If a destination is not a full
 			# address but only a localpart, this domain is added to form a full address.

@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -360,19 +361,20 @@ func TestSubmission(t *testing.T) {
 		})
 	}
 
-	acc, err := store.OpenAccount(pkglog, "disabled", false)
-	tcheck(t, err, "open account")
-	err = acc.SetPassword(pkglog, "test1234")
-	tcheck(t, err, "set password")
-	err = acc.Close()
-	tcheck(t, err, "close account")
+	for _, name := range []string{"disabled", "system"} {
+		acc, err := store.OpenAccount(pkglog, name, false)
+		tcheck(t, err, "open account")
+		err = acc.SetPassword(pkglog, "test1234")
+		tcheck(t, err, "set password")
+		err = acc.Close()
+		tcheck(t, err, "close account")
+	}
 
 	ts.submission = true
 	testAuth(nil, "", "", &smtpclient.Error{Permanent: true, Code: smtp.C530SecurityRequired, Secode: smtp.SePol7Other0})
 	authfns := []func(user, pass string, cs *tls.ConnectionState) sasl.Client{
 		func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientPlain(user, pass) },
 		func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientLogin(user, pass) },
-		func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientCRAMMD5(user, pass) },
 		func(user, pass string, cs *tls.ConnectionState) sasl.Client {
 			return sasl.NewClientSCRAMSHA1(user, pass, false)
 		},
@@ -397,7 +399,15 @@ func TestSubmission(t *testing.T) {
 		testAuth(fn, "mo\u0301x@mox.example", password1, nil)
 		testAuth(fn, "disabled@mox.example", "test1234", &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
 		testAuth(fn, "disabled@mox.example", "bogus", &smtpclient.Error{Code: smtp.C535AuthBadCreds, Secode: smtp.SePol7AuthBadCreds8})
+		// A system account's password is refused by every method; its apps use a send key.
+		testAuth(fn, "system@mox.example", "test1234", &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
+		testAuth(fn, "system@mox.example", "bogus", &smtpclient.Error{Code: smtp.C535AuthBadCreds, Secode: smtp.SePol7AuthBadCreds8})
 	}
+
+	// CRAM-MD5 is gone: its stored secret signed in like the password. The client
+	// doesn't parse the enhanced status code during authentication.
+	testAuth(func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientCRAMMD5(user, pass) },
+		"mjl@mox.example", password0, &smtpclient.Error{Permanent: true, Code: smtp.C504ParamNotImpl})
 
 	// Create a certificate, register its public key with account, and make a tls
 	// client config that sends the certificate.
@@ -449,6 +459,21 @@ func TestSubmission(t *testing.T) {
 	}, "", "", nil)
 	ts.immediateTLS = true
 	ts.clientCert = nil
+
+	// A client certificate doesn't open a system account either.
+	systemCert := fakeCert(ts.t, true)
+	systemPubKey, err := store.ParseTLSPublicKeyCert(systemCert.Certificate[0])
+	tcheck(t, err, "parse certificate")
+	systemPubKey.Account = "system"
+	systemPubKey.LoginAddress = "system@mox.example"
+	systemPubKey.NoIMAPPreauth = true
+	err = store.TLSPublicKeyAdd(ctxbg, &systemPubKey)
+	tcheck(t, err, "add tls public key to system account")
+	ts.clientConfig.Certificates = []tls.Certificate{systemCert}
+	testAuth(func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientExternal(user)
+	}, "", "", &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
+	ts.clientConfig.Certificates = []tls.Certificate{clientCert0}
 
 	// Add a client session cache, so our connections will be resumed. We are testing
 	// that the credentials are applied to resumed connections too.
@@ -2153,4 +2178,107 @@ func TestDestinationMessageAuthRequiredSMTPError(t *testing.T) {
 		err := client.Deliver(ctxbg, mailFrom, rcptTo, int64(len(deliverMessage)), strings.NewReader(deliverMessage), false, false, false)
 		ts.smtpErr(err, nil)
 	})
+}
+
+// Send keys submit for their own account, a System account included, with PLAIN
+// or LOGIN only, and only as one of the account's own addresses.
+func TestSendKey(t *testing.T) {
+	ts := newTestServer(t, filepath.FromSlash("../testdata/smtp/mox.conf"), dns.MockResolver{})
+	defer ts.close()
+	ts.submission = true
+
+	newKey := func(account, name string) (string, store.SendKeyInfo) {
+		t.Helper()
+		acc, err := store.OpenAccount(pkglog, account, false)
+		tcheck(t, err, "open account")
+		defer func() {
+			err := acc.Close()
+			tcheck(t, err, "close account")
+		}()
+		key, info, err := acc.SendKeyCreate(ctxbg, name)
+		tcheck(t, err, "create send key")
+		return key, info
+	}
+	systemKey, systemInfo := newKey("system", "website")
+	disabledKey, _ := newKey("disabled", "old app")
+	mjlKey, _ := newKey("mjl", "printer")
+
+	plain := func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientPlain(user, pass) }
+	login := func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientLogin(user, pass) }
+	cram := func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientCRAMMD5(user, pass) }
+	scram := func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientSCRAMSHA256(user, pass, false)
+	}
+
+	// send signs in and submits a message from mailFrom; it returns the error.
+	send := func(authfn func(user, pass string, cs *tls.ConnectionState) sasl.Client, user, pass, mailFrom string) error {
+		t.Helper()
+		ts.auth = func(mechanisms []string, cs *tls.ConnectionState) (sasl.Client, error) {
+			return authfn(user, pass, cs), nil
+		}
+		var rerr error
+		ts.runx(func(err error, client *smtpclient.Client) {
+			if err == nil {
+				msg := strings.ReplaceAll(submitMessage, "mjl@mox.example", mailFrom)
+				err = client.Deliver(ctxbg, mailFrom, "remote@example.org", int64(len(msg)), strings.NewReader(msg), false, false, false)
+			}
+			rerr = err
+		})
+		return rerr
+	}
+	badCreds := &smtpclient.Error{Code: smtp.C535AuthBadCreds, Secode: smtp.SePol7AuthBadCreds8}
+	expect := func(err error, expErr *smtpclient.Error) {
+		t.Helper()
+		var cerr smtpclient.Error
+		if expErr == nil && err != nil || expErr != nil && (err == nil || !errors.As(err, &cerr) || cerr.Code != expErr.Code || cerr.Secode != expErr.Secode) {
+			t.Fatalf("got err:\n%#v (%q)\nexpected:\n%#v", err, err, expErr)
+		}
+	}
+
+	expect(send(plain, "system@mox.example", systemKey, "system@mox.example"), nil)
+	expect(send(login, "system@mox.example", systemKey, "system@mox.example"), nil)
+	expect(send(plain, "mjl@mox.example", mjlKey, "mjl@mox.example"), nil)
+
+	// Only the account's own addresses as sender.
+	var cerr smtpclient.Error
+	if err := send(plain, "system@mox.example", systemKey, "mjl@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C550MailboxUnavail || cerr.Secode != "7.1" {
+		t.Fatalf("send key as another account's address: got %v, want 550 5.7.1", err)
+	}
+	// A key opens only its own account.
+	expect(send(plain, "mjl@mox.example", systemKey, "mjl@mox.example"), badCreds)
+	// Wrong keys, and keys through mechanisms that never see the key itself.
+	expect(send(plain, "system@mox.example", systemKey+"x", "system@mox.example"), badCreds)
+	expect(send(plain, "system@mox.example", store.SendKeyPrefix+"guess", "system@mox.example"), badCreds)
+	// The client doesn't parse the enhanced status code after a multi-step exchange.
+	if err := send(scram, "system@mox.example", systemKey, "system@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C535AuthBadCreds {
+		t.Fatalf("send key over scram: got %v, want 535", err)
+	}
+	if err := send(cram, "system@mox.example", systemKey, "system@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C504ParamNotImpl {
+		t.Fatalf("send key over cram-md5: got %v, want 504, the mechanism is gone", err)
+	}
+	// LoginDisabled beats a send key.
+	expect(send(plain, "disabled@mox.example", disabledKey, "disabled@mox.example"), &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
+
+	// The login list names the key's app.
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		las, err := store.LoginAttemptList(ctxbg, "system", 50)
+		tcheck(t, err, "list login attempts")
+		if slices.ContainsFunc(las, func(la store.LoginAttempt) bool {
+			return la.Result == store.AuthSuccess && la.AuthMech == "sendkey" && la.UserAgent == "send key: website"
+		}) {
+			break
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatalf("no successful send key login attempt naming the app: %v", las)
+		}
+	}
+
+	// A removed key stops working at once.
+	acc, err := store.OpenAccount(pkglog, "system", false)
+	tcheck(t, err, "open account")
+	err = acc.SendKeyRemove(ctxbg, systemInfo.ID)
+	tcheck(t, err, "remove send key")
+	err = acc.Close()
+	tcheck(t, err, "close account")
+	expect(send(plain, "system@mox.example", systemKey, "system@mox.example"), badCreds)
 }

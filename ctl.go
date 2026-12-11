@@ -1115,6 +1115,158 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		xctl.xcheck(err, "enabling account")
 		xctl.xwriteok()
 
+	case "accountsystem":
+		/* protocol:
+		> "accountsystem"
+		> account
+		> "true" or "false"
+		< "ok" or error
+		*/
+		account := xctl.xread()
+		system := xctl.xread() == "true"
+
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+
+		err = admin.AccountSave(ctx, account, func(acc *config.Account) {
+			acc.System = system
+		})
+		xctl.xcheck(err, "saving account")
+
+		if system {
+			err = acc.SessionsClear(ctx, xctl.log)
+			xctl.xcheck(err, "clearing active web sessions")
+		}
+		xctl.xwriteok()
+
+	case "sendkeyadd":
+		/* protocol:
+		> "sendkeyadd"
+		> account
+		> name
+		< "ok" or error
+		< key
+		*/
+		account := xctl.xread()
+		name := xctl.xread()
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+		key, _, err := acc.SendKeyCreate(ctx, name)
+		xctl.xcheck(err, "adding send key")
+		xctl.xwriteok()
+		xctl.xwrite(key)
+
+	case "identityclientrm":
+		/* protocol:
+		> "identityclientrm"
+		> client id
+		< "ok" or error
+		< number of sessions ended
+		*/
+		id := xctl.xread()
+		n, err := store.IdentitySessionsEndClient(ctx, log, id)
+		xctl.xcheck(err, "ending sessions of identity client")
+		xctl.xwriteok()
+		xctl.xwrite(fmt.Sprint(n))
+
+	case "sendkeylist":
+		/* protocol:
+		> "sendkeylist"
+		> account
+		< "ok" or error
+		< stream
+		*/
+		account := xctl.xread()
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+		keys, err := acc.SendKeys(ctx)
+		xctl.xcheck(err, "listing send keys")
+		xctl.xwriteok()
+		xw := xctl.writer()
+		fmt.Fprintf(xw, "# id, name, created, last used (%d)\n", len(keys))
+		for _, k := range keys {
+			lastUsed := "-"
+			if !k.LastUsed.IsZero() {
+				lastUsed = k.LastUsed.Format(time.RFC3339)
+			}
+			fmt.Fprintf(xw, "%d\t%q\t%s\t%s\n", k.ID, k.Name, k.Created.Format(time.RFC3339), lastUsed)
+		}
+		xw.xclose()
+
+	case "sendkeyrm":
+		/* protocol:
+		> "sendkeyrm"
+		> account
+		> id
+		< "ok" or error
+		*/
+		account := xctl.xread()
+		id, err := strconv.ParseInt(xctl.xread(), 10, 64)
+		xctl.xcheck(err, "parsing id")
+		acc, err := store.OpenAccount(log, account, false)
+		xctl.xcheck(err, "open account")
+		defer func() {
+			err := acc.Close()
+			log.Check(err, "closing account")
+		}()
+		err = acc.SendKeyRemove(ctx, id)
+		xctl.xcheck(err, "removing send key")
+		xctl.xwriteok()
+
+	case "apppasswordlist":
+		/* protocol:
+		> "apppasswordlist"
+		> account
+		< "ok" or error
+		< stream
+		*/
+		account := xctl.xread()
+		if _, ok := mox.Conf.Account(account); !ok {
+			xctl.xcheck(errors.New("no such account"), "looking up account")
+		}
+		l, err := store.AppPasswords(ctx, account)
+		xctl.xcheck(err, "listing app passwords")
+		xctl.xwriteok()
+		xw := xctl.writer()
+		fmt.Fprintf(xw, "# id, name, scope, created, last used, last address (%d)\n", len(l))
+		for _, ap := range l {
+			lastUsed, lastAddress := "-", "-"
+			if ap.LastUsed != nil {
+				lastUsed = ap.LastUsed.Format(time.RFC3339)
+			}
+			if ap.LastAddress != "" {
+				lastAddress = ap.LastAddress
+			}
+			fmt.Fprintf(xw, "%d\t%q\t%s\t%s\t%s\t%s\n", ap.ID, ap.Name, ap.Scope, ap.Created.Format(time.RFC3339), lastUsed, lastAddress)
+		}
+		xw.xclose()
+
+	case "apppasswordrm":
+		/* protocol:
+		> "apppasswordrm"
+		> account
+		> id
+		< "ok" or error
+		*/
+		account := xctl.xread()
+		id, err := strconv.ParseInt(xctl.xread(), 10, 64)
+		xctl.xcheck(err, "parsing id")
+		err = store.AppPasswordRemove(ctx, account, id)
+		xctl.xcheck(err, "removing app password")
+		xctl.xwriteok()
+
 	case "tlspubkeylist":
 		/* protocol:
 		> "tlspubkeylist"

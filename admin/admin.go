@@ -455,6 +455,9 @@ func DomainAdd(ctx context.Context, disabled bool, domain dns.Domain, accountNam
 		}
 	}()
 	confDomain.Disabled = disabled
+	// New domains start safe: the main password signs in only with a second factor.
+	// Only enforced with the identity service configured.
+	confDomain.SecondFactor = "required"
 
 	if _, ok := c.Accounts[accountName]; ok && localpart != "" {
 		return fmt.Errorf("%w: account already exists (leave localpart empty when using an existing account)", ErrRequest)
@@ -773,6 +776,18 @@ func AccountRemove(ctx context.Context, account string) (rerr error) {
 	}
 
 	log.Info("account marked for removal", slog.String("account", account))
+
+	// Apps signed in to the account through the identity service must stop at once,
+	// also on open connections.
+	if _, err := store.IdentitySessionsEndAccount(context.Background(), log, account); err != nil {
+		return fmt.Errorf("account removed, but ending its identity sessions failed: %v", err)
+	}
+	if _, err := store.AppPasswordsRemoveAccount(context.Background(), log, account); err != nil {
+		return fmt.Errorf("account removed, but removing its app passwords failed: %v", err)
+	}
+	if _, err := store.FactorsRemoveAccount(context.Background(), log, account); err != nil {
+		return fmt.Errorf("account removed, but removing its second factors failed: %v", err)
+	}
 	return nil
 }
 

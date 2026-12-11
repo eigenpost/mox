@@ -33,7 +33,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
@@ -68,6 +67,7 @@ import (
 	"github.com/mjl-/flate"
 
 	"github.com/mjl-/mox/config"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/junk"
 	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/metrics"
@@ -165,7 +165,6 @@ var serverCapabilities = strings.Join([]string{
 	"AUTH=SCRAM-SHA-256",              //
 	"AUTH=SCRAM-SHA-1-PLUS",           // ../rfc/5802
 	"AUTH=SCRAM-SHA-1",                //
-	"AUTH=CRAM-MD5",                   // ../rfc/2195
 	"ID",                              // ../rfc/2971
 	"APPENDLIMIT=9223372036854775807", // ../rfc/7889:129, we support the max possible size, 1<<63 - 1
 	"CONDSTORE",                       // ../rfc/7162:411
@@ -207,7 +206,8 @@ type conn struct {
 	slow              bool               // If set, reads are done with a 1 second sleep, and writes are done 1 byte at a time, to keep spammers busy.
 	lastlog           time.Time          // For printing time since previous log line.
 	baseTLSConfig     *tls.Config        // Base TLS config to use for handshake.
-	remoteIP          net.IP
+	remoteIP          net.IP             // Of the client, from a PROXY header if the peer is a trusted proxy.
+	proxied           bool               // Whether remoteIP came from a PROXY header.
 	noRequireSTARTTLS bool
 	cmd               string // Currently executing, for deciding to xapplyChanges and logging.
 	cmdMetric         string // Currently executing, for metrics.
@@ -250,6 +250,12 @@ type conn struct {
 	uidnext   store.UID   // We don't return search/fetch/etc results for uids >= uidnext, which is updated when applying changes.
 	exists    uint32      // Needed for uidonly, equal to len(uids) for non-uidonly sessions.
 	uids      []store.UID // UIDs known in this session, sorted. todo future: store more space-efficiently, as ranges.
+
+	// For connections signed in with an identity access token: set by another
+	// goroutine when the token's session ends, after which reads fail and the
+	// connection closes.
+	sessionEnded     atomic.Bool
+	stopSessionWatch func()
 }
 
 // capability for use with ENABLED and CAPABILITY. We always keep this upper case,
@@ -358,6 +364,7 @@ var commands = map[string]func(c *conn, tag, cmd string, p *parser){
 
 var errIO = errors.New("io error")             // For read/write errors and errors that should close the connection.
 var errProtocol = errors.New("protocol error") // For protocol errors for which a stack trace should be printed.
+var errSessionEnded = fmt.Errorf("identity session ended (%w)", errIO)
 
 var sanityChecks bool
 
@@ -606,9 +613,16 @@ func (c *conn) readline0() (string, error) {
 	}
 	err := c.conn.SetReadDeadline(time.Now().Add(d))
 	c.log.Check(err, "setting read deadline")
+	// Checked after setting the deadline: the session watcher sets the flag before
+	// it moves the deadline to now, so either we see the flag, or the read stops.
+	if c.sessionEnded.Load() {
+		return "", errSessionEnded
+	}
 
 	line, err := bufpool.Readline(c.log, c.br)
-	if err != nil && errors.Is(err, moxio.ErrLineTooLong) {
+	if err != nil && c.sessionEnded.Load() {
+		return "", errSessionEnded
+	} else if err != nil && errors.Is(err, moxio.ErrLineTooLong) {
 		return "", fmt.Errorf("%s (%w)", err, errProtocol)
 	} else if err != nil {
 		return "", fmt.Errorf("%s (%w)", err, errIO)
@@ -639,7 +653,9 @@ func (c *conn) xreadline(readCmd bool) string {
 		line, err = c.readline0()
 	}
 	if err != nil {
-		if readCmd && errors.Is(err, os.ErrDeadlineExceeded) {
+		if errors.Is(err, errSessionEnded) {
+			c.xwriteSessionEnded()
+		} else if readCmd && errors.Is(err, os.ErrDeadlineExceeded) {
 			err := c.conn.SetDeadline(time.Now().Add(10 * time.Second))
 			c.log.Check(err, "setting deadline")
 			c.xwritelinef("* BYE inactive")
@@ -665,6 +681,26 @@ func (c *conn) xreadline(readCmd bool) string {
 	c.log.Check(err, "setting write deadline")
 
 	return line
+}
+
+// xwriteSessionEnded tells the client its connection is closed because the
+// identity session of its access token ended.
+func (c *conn) xwriteSessionEnded() {
+	err := c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	c.log.Check(err, "setting write deadline")
+	c.xwritelinef("* BYE session ended")
+}
+
+// watchSession closes the connection, signed in with an access token, once its
+// identity session ends.
+func (c *conn) watchSession(sid string) {
+	conn := c.conn
+	log := c.logbg()
+	c.stopSessionWatch = identity.WatchSession(log, sid, func() {
+		c.sessionEnded.Store(true)
+		err := conn.SetReadDeadline(time.Now())
+		log.Check(err, "setting read deadline to stop connection of ended session")
+	})
 }
 
 // write tagged command response, but first write pending changes.
@@ -828,14 +864,31 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 		}
 	}
 
+	// A trusted proxy, such as a webmail, tells us which client it connects for in a
+	// PROXY header, before TLS and the greeting. Not for connections that come through
+	// the webserver, which already did TLS, or preauthenticated connections.
+	if !viaHTTPS && preauthAddress == "" {
+		ip, proxied, err := mox.ProxyRemoteIP(nc, remoteIP)
+		if err != nil {
+			c.log.Infox("reading proxy header from trusted proxy, closing connection", err, slog.Any("proxy", nc.RemoteAddr()), slog.String("listener", listenerName))
+			err := nc.Close()
+			c.log.Check(err, "closing connection")
+			return
+		}
+		c.remoteIP, c.proxied = ip, proxied
+	}
+
 	c.log.Info("new connection",
-		slog.Any("remote", c.conn.RemoteAddr()),
+		slog.Any("remote", c.remoteAddr()),
 		slog.Any("local", c.conn.LocalAddr()),
 		slog.Bool("tls", xtls),
 		slog.Bool("viahttps", viaHTTPS),
 		slog.String("listener", listenerName))
 
 	defer func() {
+		if c.stopSessionWatch != nil {
+			c.stopSessionWatch()
+		}
 		err := c.conn.Close()
 		if err != nil {
 			c.log.Debugx("closing connection", err)
@@ -880,25 +933,25 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 	default:
 	}
 
-	if !limiterConnectionrate.Add(c.remoteIP, time.Now(), 1) {
+	if !c.limitAdd(limiterConnectionrate, 1) {
 		c.xwritelinef("* BYE connection rate from your ip or network too high, slow down please")
 		return
 	}
 
 	// If remote IP/network resulted in too many authentication failures, refuse to serve.
-	if !mox.LimiterFailedAuth.CanAdd(c.remoteIP, time.Now(), 1) {
+	if !c.limitCanAdd(mox.LimiterFailedAuth, 1) {
 		metrics.AuthenticationRatelimitedInc("imap")
 		c.log.Debug("refusing connection due to many auth failures", slog.Any("remoteip", c.remoteIP))
 		c.xwritelinef("* BYE too many auth failures")
 		return
 	}
 
-	if !limiterConnections.Add(c.remoteIP, time.Now(), 1) {
+	if !c.limitAdd(limiterConnections, 1) {
 		c.log.Debug("refusing connection due to many open connections", slog.Any("remoteip", c.remoteIP))
 		c.xwritelinef("* BYE too many open connections from your ip or network")
 		return
 	}
-	defer limiterConnections.Add(c.remoteIP, time.Now(), -1)
+	defer c.limitAdd(limiterConnections, -1)
 
 	// We register and unregister the original connection, in case it c.conn is
 	// replaced with a TLS connection later on.
@@ -1016,7 +1069,7 @@ func (c *conn) tlsClientAuthVerifyPeerCert(rawCerts [][]byte, verifiedChains [][
 	// If we had too many authentication failures from this IP, don't attempt
 	// authentication. If this is a new incoming connetion, it is closed after the TLS
 	// handshake.
-	if !mox.LimiterFailedAuth.CanAdd(c.remoteIP, time.Now(), 1) {
+	if !c.limitCanAdd(mox.LimiterFailedAuth, 1) {
 		return nil
 	}
 
@@ -1067,7 +1120,7 @@ func (c *conn) tlsClientAuthVerifyPeerCertParsed(cert *x509.Certificate) error {
 		if la.Result == store.AuthSuccess {
 			mox.LimiterFailedAuth.Reset(c.remoteIP, time.Now())
 		} else {
-			mox.LimiterFailedAuth.Add(c.remoteIP, time.Now(), 1)
+			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
 	}()
 
@@ -1105,7 +1158,7 @@ func (c *conn) tlsClientAuthVerifyPeerCertParsed(cert *x509.Certificate) error {
 	c.loginAttempt.AccountName = accName
 	if err != nil {
 		if errors.Is(err, store.ErrLoginDisabled) {
-			c.loginAttempt.Result = store.AuthLoginDisabled
+			c.loginAttempt.Result = store.LoginRefusedResult(err)
 		}
 		// note: we cannot send a more helpful error message to the client.
 		return fmt.Errorf("opening account for address %s for public key %s: %w", pubKey.LoginAddress, fp, err)
@@ -1295,7 +1348,9 @@ func (c *conn) command() {
 			case le := <-c.lineChan():
 				c.line = nil
 				if err := le.err; err != nil {
-					if errors.Is(err, os.ErrDeadlineExceeded) {
+					if errors.Is(err, errSessionEnded) {
+						c.xwriteSessionEnded()
+					} else if errors.Is(err, os.ErrDeadlineExceeded) {
 						err := c.conn.SetDeadline(time.Now().Add(10 * time.Second))
 						c.log.Check(err, "setting write deadline")
 						c.xwritelinef("* BYE inactive")
@@ -2396,6 +2451,9 @@ func (c *conn) capabilities() string {
 	if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
 		caps += " AUTH=EXTERNAL"
 	}
+	if c.tls && identity.Enabled() {
+		caps += " AUTH=OAUTHBEARER AUTH=XOAUTH2"
+	}
 	return caps
 }
 
@@ -2603,7 +2661,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		if c.loginAttempt.Result == store.AuthSuccess {
 			mox.LimiterFailedAuth.Reset(c.remoteIP, time.Now())
 		} else if !missingDerivedSecrets {
-			mox.LimiterFailedAuth.Add(c.remoteIP, time.Now(), 1)
+			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
 	}()
 
@@ -2655,6 +2713,8 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 	// check that the account is the same.
 	var account *store.Account
 	var username string
+	var sessionID string // For a sign-in with an identity access token.
+	var viaPassword bool // The main password, refused when a second factor is required.
 	defer func() {
 		if account != nil {
 			err := account.Close()
@@ -2689,7 +2749,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		}
 
 		var err error
-		account, c.loginAttempt.AccountName, err = store.OpenEmailAuth(c.log, username, password, false)
+		account, c.loginAttempt.AccountName, err = c.xopenEmailAuth(username, password, false)
 		if err != nil {
 			if errors.Is(err, store.ErrUnknownCredentials) {
 				c.loginAttempt.Result = store.AuthBadCredentials
@@ -2698,68 +2758,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 			}
 			xusercodeErrorf("", "error")
 		}
-
-	case "CRAM-MD5":
-		c.loginAttempt.AuthMech = strings.ToLower(authType)
-
-		// ../rfc/9051:1462
-		p.xempty()
-
-		// ../rfc/2195:82
-		chal := fmt.Sprintf("<%d.%d@%s>", uint64(mox.CryptoRandInt()), time.Now().UnixNano(), mox.Conf.Static.HostnameDomain.ASCII)
-		c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(chal)))
-
-		resp := xreadContinuation()
-		t := strings.Split(string(resp), " ")
-		if len(t) != 2 || len(t[1]) != 2*md5.Size {
-			xsyntaxErrorf("malformed cram-md5 response")
-		}
-		username = norm.NFC.String(t[0])
-		c.loginAttempt.LoginAddress = username
-		c.log.Debug("cram-md5 auth", slog.String("address", username))
-		var err error
-		account, c.loginAttempt.AccountName, _, err = store.OpenEmail(c.log, username, false)
-		if err != nil {
-			if errors.Is(err, store.ErrUnknownCredentials) {
-				c.loginAttempt.Result = store.AuthBadCredentials
-				c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-				xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-			}
-			xserverErrorf("looking up address: %v", err)
-		}
-		var ipadhash, opadhash hash.Hash
-		account.WithRLock(func() {
-			err := account.DB.Read(context.TODO(), func(tx *bstore.Tx) error {
-				password, err := bstore.QueryTx[store.Password](tx).Get()
-				if err == bstore.ErrAbsent {
-					c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-					xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-				}
-				if err != nil {
-					return err
-				}
-
-				ipadhash = password.CRAMMD5.Ipad
-				opadhash = password.CRAMMD5.Opad
-				return nil
-			})
-			xcheckf(err, "tx read")
-		})
-		if ipadhash == nil || opadhash == nil {
-			c.log.Info("cram-md5 auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
-			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-			missingDerivedSecrets = true
-			xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-		}
-
-		// ../rfc/2195:138 ../rfc/2104:142
-		ipadhash.Write([]byte(chal))
-		opadhash.Write(ipadhash.Sum(nil))
-		digest := fmt.Sprintf("%x", opadhash.Sum(nil))
-		if digest != t[1] {
-			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-			xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-		}
+		viaPassword = !store.IsAppPassword(password)
 
 	case "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-1":
 		// todo: improve handling of errors during scram. e.g. invalid parameters. should we abort the imap command, or continue until the end and respond with a scram-level error?
@@ -2824,7 +2823,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 				default:
 					xserverErrorf("missing case for scram credentials")
 				}
-				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.SaltedPassword) == 0 {
+				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.StoredKey) == 0 {
 					missingDerivedSecrets = true
 					c.log.Info("scram auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
 					xuserErrorf("scram not possible")
@@ -2837,7 +2836,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		xcheckf(err, "scram first server step")
 		c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(s1)))
 		c2 := xreadContinuation()
-		s3, err := ss.Finish(c2, xscram.SaltedPassword)
+		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
 		if len(s3) > 0 {
 			c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(s3)))
 		}
@@ -2862,6 +2861,7 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		// Client must still respond, but there is nothing to say. See ../rfc/9051:6221
 		// The message should be empty. todo: should we require it is empty?
 		xreadContinuation()
+		viaPassword = true
 
 	case "EXTERNAL":
 		c.loginAttempt.AuthMech = "external"
@@ -2886,6 +2886,55 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		account, c.loginAttempt.AccountName, _, err = store.OpenEmail(c.log, username, false)
 		xcheckf(err, "looking up username from tls client authentication")
 
+	case "OAUTHBEARER", "XOAUTH2":
+		c.loginAttempt.AuthMech = strings.ToLower(authType)
+		oauthbearer := c.loginAttempt.AuthMech == "oauthbearer"
+
+		// Only offered with TLS: the token signs in like a password.
+		if !c.tls || !identity.Enabled() {
+			xuserErrorf("method not supported")
+		}
+
+		// The token is a secret, mark as traceauth.
+		defer c.xtraceread(mlog.LevelTraceauth)()
+		buf := xreadInitial()
+		c.xtraceread(mlog.LevelTrace) // Restore.
+		var token string
+		var err error
+		if oauthbearer {
+			username, token, err = identity.ParseOAuthBearer(buf)
+		} else {
+			username, token, err = identity.ParseXOAUTH2(buf)
+		}
+		if err != nil {
+			c.loginAttempt.Result = store.AuthBadProtocol
+			xuserErrorf("%s", err)
+		}
+		username = norm.NFC.String(username)
+		c.loginAttempt.LoginAddress = username
+
+		var tok identity.Token
+		account, tok, err = identity.OpenAccount(context.TODO(), c.log, username, token)
+		c.loginAttempt.UserAgent = tok.ClientName
+		if err != nil {
+			if errors.Is(err, identity.ErrInvalidToken) {
+				c.loginAttempt.Result = store.AuthBadCredentials
+				c.log.Infox("authentication with token failed", err, slog.String("username", username))
+				if oauthbearer {
+					// The error goes in a challenge, and the client answers with a dummy
+					// response before we can fail the command.
+					c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(identity.OAuthBearerError)))
+					c.xreadline(false)
+				}
+				xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
+			}
+			xserverErrorf("checking token: %v", err)
+		}
+		if username == "" {
+			username = tok.Email
+		}
+		sessionID = tok.SessionID
+
 	default:
 		c.loginAttempt.AuthMech = "(unrecognized)"
 		xuserErrorf("method not supported")
@@ -2893,11 +2942,14 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 
 	if accConf, ok := account.Conf(); !ok {
 		xserverErrorf("cannot get account config")
-	} else if accConf.LoginDisabled != "" {
-		c.loginAttempt.Result = store.AuthLoginDisabled
+	} else if err := store.LoginRefused(accConf); err != nil {
+		c.loginAttempt.Result = store.LoginRefusedResult(err)
 		c.log.Info("account login disabled", slog.String("username", username))
 		// No AUTHENTICATIONFAILED code, clients could prompt users for different password.
-		xuserErrorf("%w: %s", store.ErrLoginDisabled, accConf.LoginDisabled)
+		xuserErrorf("%w", err)
+	}
+	if viaPassword {
+		c.xpasswordRefused(account.Name, username)
 	}
 
 	// We may already have TLS credentials. They won't have been enabled, or we could
@@ -2937,7 +2989,52 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 	c.loginAttempt.Result = store.AuthSuccess
 	c.authFailed = 0
 	c.state = stateAuthenticated
+	if sessionID != "" {
+		c.watchSession(sessionID)
+	}
 	c.xwriteresultf("%s OK [CAPABILITY %s] authenticate done", tag, c.capabilities())
+}
+
+// xopenEmailAuth checks a password given with PLAIN or LOGIN, or an app password:
+// the value itself tells them apart, so no other mechanism can carry one. An app
+// password needs TLS, also on a listener that allows passwords without it, and
+// names its app as the login attempt's client.
+func (c *conn) xopenEmailAuth(username, password string, checkLoginDisabled bool) (*store.Account, string, error) {
+	if !store.IsAppPassword(password) {
+		return store.OpenEmailAuth(c.log, username, password, checkLoginDisabled)
+	}
+	if !c.tls {
+		xusercodeErrorf("PRIVACYREQUIRED", "tls required for app password")
+	}
+	acc, accName, ap, err := store.OpenEmailAppPassword(context.TODO(), c.log, username, password, store.AppPasswordMail, c.remoteIP.String())
+	if err != nil {
+		return nil, accName, err
+	}
+	c.loginAttempt.UserAgent = ap.Name
+	if checkLoginDisabled {
+		if conf, ok := acc.Conf(); !ok {
+			err = errors.New("cannot find config for account")
+		} else {
+			err = store.LoginRefused(conf)
+		}
+		if err != nil {
+			xerr := acc.Close()
+			c.log.Check(xerr, "closing account")
+			return nil, accName, err
+		}
+	}
+	return acc, accName, nil
+}
+
+// xpasswordRefused fails the sign-in with the main password of an account whose
+// domain requires a second factor. AUTHENTICATIONFAILED makes mail apps ask for
+// another password: an app password works.
+func (c *conn) xpasswordRefused(accountName, username string) {
+	if err := store.PasswordLoginRefused(accountName); err != nil {
+		c.loginAttempt.Result = store.AuthFactorRequired
+		c.log.Info("main password refused, second factor required", slog.String("username", username))
+		xusercodeErrorf("AUTHENTICATIONFAILED", "%s", err)
+	}
 }
 
 // Login logs in with username and password.
@@ -2951,7 +3048,7 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 		if c.loginAttempt.Result == store.AuthSuccess {
 			mox.LimiterFailedAuth.Reset(c.remoteIP, time.Now())
 		} else {
-			mox.LimiterFailedAuth.Add(c.remoteIP, time.Now(), 1)
+			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
 	}()
 
@@ -2983,7 +3080,7 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 		}
 	}()
 
-	account, accName, err := store.OpenEmailAuth(c.log, username, password, true)
+	account, accName, err := c.xopenEmailAuth(username, password, true)
 	c.loginAttempt.AccountName = accName
 	if err != nil {
 		var code string
@@ -2992,7 +3089,7 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 			code = "AUTHENTICATIONFAILED"
 			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
 		} else if errors.Is(err, store.ErrLoginDisabled) {
-			c.loginAttempt.Result = store.AuthLoginDisabled
+			c.loginAttempt.Result = store.LoginRefusedResult(err)
 			c.log.Info("account login disabled", slog.String("username", username))
 			// There is no specific code for "account disabled" in IMAP. AUTHORIZATIONFAILED is
 			// not a good idea, it will prompt users for a password. ALERT seems reasonable,
@@ -3008,6 +3105,9 @@ func (c *conn) cmdLogin(tag, cmd string, p *parser) {
 			c.xsanity(err, "close account")
 		}
 	}()
+	if !store.IsAppPassword(password) {
+		c.xpasswordRefused(account.Name, username)
+	}
 
 	// We may already have TLS credentials. They won't have been enabled, or we could
 	// get here due to the state machine that doesn't allow authentication while being
@@ -4278,7 +4378,9 @@ Wait:
 		case le := <-c.lineChan():
 			c.line = nil
 			if err := le.err; err != nil {
-				if errors.Is(le.err, os.ErrDeadlineExceeded) {
+				if errors.Is(err, errSessionEnded) {
+					c.xwriteSessionEnded()
+				} else if errors.Is(le.err, os.ErrDeadlineExceeded) {
 					err := c.conn.SetDeadline(time.Now().Add(10 * time.Second))
 					c.log.Check(err, "setting deadline")
 					c.xwritelinef("* BYE inactive")
@@ -5376,4 +5478,31 @@ func (c *conn) cmdxStore(isUID bool, tag, cmd string, p *parser) {
 	set := compactUIDSet(mnums)
 	// ../rfc/7162:2506
 	c.xwriteresultf("%s OK [MODIFIED %s] conditional store did not modify all", tag, set.String())
+}
+
+// limitAdd adds n for the client's IP to limiter l. An IP passed on by a trusted
+// proxy is never exempt from limits, unlike the loopback IP of a proxy connecting
+// for itself can be.
+func (c *conn) limitAdd(l *ratelimit.Limiter, n int64) bool {
+	if c.proxied {
+		return l.AddProxied(c.remoteIP, time.Now(), n)
+	}
+	return l.Add(c.remoteIP, time.Now(), n)
+}
+
+// limitCanAdd returns whether n can be added for the client's IP to limiter l, see limitAdd.
+func (c *conn) limitCanAdd(l *ratelimit.Limiter, n int64) bool {
+	if c.proxied {
+		return l.CanAddProxied(c.remoteIP, time.Now(), n)
+	}
+	return l.CanAdd(c.remoteIP, time.Now(), n)
+}
+
+// remoteAddr returns the address of the client for logging, with the address of
+// the proxy it came through, if any.
+func (c *conn) remoteAddr() string {
+	if c.proxied {
+		return fmt.Sprintf("%s (via proxy %s)", c.remoteIP, c.conn.RemoteAddr())
+	}
+	return c.conn.RemoteAddr().String()
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/emersion/go-webdav/caldav"
 	"github.com/mjl-/bstore"
 
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/metrics"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -42,7 +43,8 @@ var pkglog = mlog.New("caldav", nil)
 
 // NewServer returns a handler for CalDAV requests below path, which ends with
 // a slash. With forwarded, X-Forwarded-* headers give the client's address for
-// rate limiting failed sign-ins.
+// rate limiting failed sign-ins. Without, X-Forwarded-For is only believed from
+// a trusted proxy, see config.Static.TrustedProxies.
 func NewServer(path string, forwarded bool) http.Handler {
 	return server{path: path, forwarded: forwarded}
 }
@@ -66,12 +68,21 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	log := pkglog.WithContext(ctx)
 
 	email, password, ok := r.BasicAuth()
+	// Apps signed in through the identity service send an access token instead.
+	var token string
+	if !ok && identity.Enabled() {
+		if scheme, t, found := strings.Cut(r.Header.Get("Authorization"), " "); found && strings.EqualFold(scheme, "Bearer") && t != "" {
+			token, ok = strings.TrimSpace(t), true
+		}
+	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Basic realm="caldav"`)
 		http.Error(w, "401 - unauthorized - use http basic auth with email address as username", http.StatusUnauthorized)
 		return
 	}
-	log = log.With(slog.String("username", email))
+	if token == "" {
+		log = log.With(slog.String("username", email))
+	}
 
 	t0 := time.Now()
 	remoteIP := webauth.RemoteIP(log, s.forwarded, r)
@@ -80,7 +91,26 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
 		return
 	}
-	if !mox.LimiterFailedAuth.CanAdd(remoteIP, t0, 1) {
+	// A trusted proxy, such as a webmail, tells us which client it makes the request
+	// for. Without the header, the request is the proxy's own.
+	var proxied bool
+	if !s.forwarded && mox.TrustedProxy(remoteIP) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			ip := net.ParseIP(strings.TrimSpace(strings.Split(xff, ",")[0]))
+			if ip == nil {
+				log.Debug("bad x-forwarded-for from trusted proxy", slog.String("xforwardedfor", xff))
+				http.Error(w, "400 - bad request - bad x-forwarded-for header", http.StatusBadRequest)
+				return
+			}
+			remoteIP, proxied = ip, true
+		}
+	}
+	// A client address passed on by a proxy is never exempt from limits.
+	canAdd, add := mox.LimiterFailedAuth.CanAdd, mox.LimiterFailedAuth.Add
+	if proxied {
+		canAdd, add = mox.LimiterFailedAuth.CanAddProxied, mox.LimiterFailedAuth.AddProxied
+	}
+	if !canAdd(remoteIP, t0, 1) {
 		metrics.AuthenticationRatelimitedInc("caldav")
 		log.Debug("refusing connection due to many auth failures", slog.Any("remoteip", remoteIP))
 		http.Error(w, "429 - too many auth attempts", http.StatusTooManyRequests)
@@ -89,20 +119,84 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	la := loginAttempt(r)
 	la.LoginAddress = email
+	if proxied {
+		la.RemoteIP = remoteIP.String()
+	}
 	defer func() {
 		store.LoginAttemptAdd(context.Background(), log, la)
 	}()
 
-	acc, accName, err := store.OpenEmailAuth(log, email, password, true)
+	if token != "" {
+		la.AuthMech = "bearer"
+		acc, tok, err := identity.OpenAccount(ctx, log, "", token)
+		la.LoginAddress = tok.Email
+		la.AccountName = tok.Subject
+		if tok.ClientName != "" {
+			la.UserAgent = tok.ClientName
+		}
+		if err == nil {
+			conf, _ := acc.Conf()
+			if err = store.LoginRefused(conf); err != nil {
+				la.Result = store.LoginRefusedResult(err)
+				xerr := acc.Close()
+				log.Check(xerr, "closing account")
+			}
+		} else if errors.Is(err, identity.ErrInvalidToken) {
+			la.Result = store.AuthBadCredentials
+		}
+		if err != nil {
+			add(remoteIP, t0, 1)
+			if la.Result != store.AuthError {
+				log.Infox("caldav sign-in with token refused", err)
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+				http.Error(w, "401 - unauthorized - invalid token", http.StatusUnauthorized)
+				return
+			}
+			log.Errorx("verifying token", err)
+			http.Error(w, "500 - internal server error - verifying token", http.StatusInternalServerError)
+			return
+		}
+		s.serveAccount(w, r, log, acc, &la, remoteIP, t0)
+		return
+	}
+
+	var acc *store.Account
+	var accName string
+	var err error
+	if store.IsAppPassword(password) {
+		la.AuthMech = "basic"
+		var ap store.AppPasswordInfo
+		acc, accName, ap, err = store.OpenEmailAppPassword(ctx, log, email, password, store.AppPasswordCalendar, remoteIP.String())
+		if err == nil {
+			la.UserAgent = ap.Name
+			conf, _ := acc.Conf()
+			if err = store.LoginRefused(conf); err != nil {
+				xerr := acc.Close()
+				log.Check(xerr, "closing account")
+			}
+		}
+	} else {
+		acc, accName, err = store.OpenEmailAuth(log, email, password, true)
+		if err == nil {
+			// Calendar apps then ask for another password: an app password works.
+			if err = store.PasswordLoginRefused(acc.Name); err != nil {
+				xerr := acc.Close()
+				log.Check(xerr, "closing account")
+			}
+		}
+	}
 	la.AccountName = accName
 	if err != nil {
-		mox.LimiterFailedAuth.Add(remoteIP, t0, 1)
-		if errors.Is(err, mox.ErrDomainNotFound) || errors.Is(err, mox.ErrAddressNotFound) || errors.Is(err, store.ErrUnknownCredentials) || errors.Is(err, store.ErrLoginDisabled) {
+		add(remoteIP, t0, 1)
+		if errors.Is(err, mox.ErrDomainNotFound) || errors.Is(err, mox.ErrAddressNotFound) || errors.Is(err, store.ErrUnknownCredentials) || errors.Is(err, store.ErrLoginDisabled) || errors.Is(err, store.ErrFactorRequired) {
 			la.Result = store.AuthBadCredentials
 			msg := "use http basic auth with email address as username"
 			if errors.Is(err, store.ErrLoginDisabled) {
-				la.Result = store.AuthLoginDisabled
+				la.Result = store.LoginRefusedResult(err)
 				msg = "login is disabled for this account"
+			} else if errors.Is(err, store.ErrFactorRequired) {
+				la.Result = store.AuthFactorRequired
+				msg = "second factor required, use an app password"
 			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="caldav"`)
 			http.Error(w, "401 - unauthorized - "+msg, http.StatusUnauthorized)
@@ -112,6 +206,11 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "500 - internal server error - verifying credentials", http.StatusInternalServerError)
 		return
 	}
+	s.serveAccount(w, r, log, acc, &la, remoteIP, t0)
+}
+
+// serveAccount serves a request signed in to acc, and closes acc.
+func (s server) serveAccount(w http.ResponseWriter, r *http.Request, log mlog.Log, acc *store.Account, la *store.LoginAttempt, remoteIP net.IP, t0 time.Time) {
 	defer func() {
 		err := acc.Close()
 		log.Check(err, "closing account")

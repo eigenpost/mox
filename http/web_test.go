@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/mox-"
 )
 
@@ -72,4 +73,36 @@ func TestServeHTTP(t *testing.T) {
 	test("GET", "http://localhost/", http.StatusNotFound, "", nil)
 	test("GET", "http://mox.example/", http.StatusNotFound, "", nil)
 	test("GET", "http://mail.mox.example/", http.StatusNotFound, "", nil)
+}
+
+// The identity endpoints are served next to the admin pages, only when the
+// identity service is configured.
+func TestServeIdentity(t *testing.T) {
+	os.RemoveAll("../testdata/web/data")
+	mox.ConfigStaticPath = filepath.FromSlash("../testdata/web/mox.conf")
+	mox.ConfigDynamicPath = filepath.Join(filepath.Dir(mox.ConfigStaticPath), "domains.conf")
+	mox.MustLoadConfig(true, false)
+
+	get := func(target string) int {
+		t.Helper()
+		srv := portServes("local", mox.Conf.Static.Listeners["local"])[80]
+		req := httptest.NewRequest("GET", target, nil)
+		rw := httptest.NewRecorder()
+		srv.ServeHTTP(rw, req)
+		return rw.Result().StatusCode
+	}
+
+	if code := get("http://127.0.0.1/identity/keys"); code != http.StatusNotFound {
+		t.Fatalf("identity without config: %d, expected 404", code)
+	}
+
+	mox.Conf.Static.Identity = &config.Identity{}
+	defer func() { mox.Conf.Static.Identity = nil }()
+	if code := get("http://127.0.0.1/identity/keys"); code != http.StatusOK {
+		t.Fatalf("identity keys: %d, expected 200", code)
+	}
+	// Same hosts as the admin pages.
+	if code := get("http://mail.mox.example/identity/keys"); code != http.StatusNotFound {
+		t.Fatalf("identity on other host: %d, expected 404", code)
+	}
 }

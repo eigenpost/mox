@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"syscall"
 	"time"
 
@@ -79,10 +80,11 @@ during those commands instead of during "data".
 		userConfDir = "$userconfigdir"
 	}
 
-	var dir, ip string
+	var dir, ip, hostname string
 	var initOnly bool
 	c.flag.StringVar(&dir, "dir", filepath.Join(userConfDir, "mox-localserve"), "configuration storage directory")
 	c.flag.StringVar(&ip, "ip", "", "serve on this ip instead of default 127.0.0.1 and ::1. only used when writing configuration, at first launch.")
+	c.flag.StringVar(&hostname, "hostname", "localhost", "host name of the server, also in its self-signed certificate next to localhost, for clients reaching it by another name, e.g. a container's service name. only used when writing configuration, at first launch.")
 	c.flag.BoolVar(&initOnly, "initonly", false, "write configuration files and exit")
 	args := c.Parse()
 	if len(args) != 0 {
@@ -97,7 +99,7 @@ during those commands instead of during "data".
 			log.Print("warning: directory for configuration files already exists, continuing")
 		}
 		log.Print("creating mox localserve config", slog.String("dir", dir))
-		err := writeLocalConfig(log, dir, ip)
+		err := writeLocalConfig(log, dir, ip, hostname)
 		if err != nil {
 			log.Fatalx("creating mox localserve config", err, slog.String("dir", dir))
 		}
@@ -107,7 +109,7 @@ during those commands instead of during "data".
 	// Load config, creating a new one if needed.
 	var existingConfig bool
 	if _, err := os.Stat(dir); err != nil && os.IsNotExist(err) {
-		err := writeLocalConfig(log, dir, ip)
+		err := writeLocalConfig(log, dir, ip, hostname)
 		if err != nil {
 			log.Fatalx("creating mox localserve config", err, slog.String("dir", dir))
 		}
@@ -235,7 +237,7 @@ during those commands instead of during "data".
 	}
 }
 
-func writeLocalConfig(log mlog.Log, dir, ip string) (rerr error) {
+func writeLocalConfig(log mlog.Log, dir, ip, hostname string) (rerr error) {
 	defer func() {
 		x := recover()
 		if x != nil {
@@ -278,7 +280,7 @@ func writeLocalConfig(log mlog.Log, dir, ip string) (rerr error) {
 	// Now the certificate.
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().Unix()), // Required field.
-		DNSNames:     []string{"localhost"},
+		DNSNames:     slices.Compact([]string{"localhost", hostname}),
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(4 * 365 * 24 * time.Hour),
 		Issuer: pkix.Name{
@@ -375,7 +377,7 @@ func writeLocalConfig(log mlog.Log, dir, ip string) (rerr error) {
 	static := config.Static{
 		DataDir:           ".",
 		LogLevel:          "traceauth",
-		Hostname:          "localhost",
+		Hostname:          hostname,
 		User:              fmt.Sprintf("%d", uid),
 		AdminPasswordFile: "adminpasswd",
 		Pedantic:          true,
