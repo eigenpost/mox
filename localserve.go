@@ -30,6 +30,7 @@ import (
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dkim"
 	"github.com/mjl-/mox/dns"
+	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/junk"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -81,11 +82,12 @@ during those commands instead of during "data".
 	}
 
 	var dir, ip, hostname string
-	var initOnly bool
+	var initOnly, shortTimers bool
 	c.flag.StringVar(&dir, "dir", filepath.Join(userConfDir, "mox-localserve"), "configuration storage directory")
 	c.flag.StringVar(&ip, "ip", "", "serve on this ip instead of default 127.0.0.1 and ::1. only used when writing configuration, at first launch.")
 	c.flag.StringVar(&hostname, "hostname", "localhost", "host name of the server, also in its self-signed certificate next to localhost, for clients reaching it by another name, e.g. a container's service name. only used when writing configuration, at first launch.")
 	c.flag.BoolVar(&initOnly, "initonly", false, "write configuration files and exit")
+	c.flag.BoolVar(&shortTimers, "shorttimers", false, "for test suites: a connection signed in with a token checks every second whether its session has ended, and a sign-in code can be mailed every second instead of every minute")
 	args := c.Parse()
 	if len(args) != 0 {
 		c.Usage()
@@ -93,6 +95,10 @@ during those commands instead of during "data".
 
 	log := c.log
 	mox.FilesImmediate = true
+	if shortTimers {
+		identity.SessionCheckInterval = time.Second
+		identity.EmailCodeInterval = time.Second
+	}
 
 	if initOnly {
 		if _, err := os.Stat(dir); err == nil {

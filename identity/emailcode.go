@@ -33,11 +33,14 @@ const (
 	emailCodeLifetime = 10 * time.Minute
 	emailCodeDigits   = 6
 
-	// At most one code a minute and five an hour per account: each is a mail to an
-	// address outside the server, which must not become a way to flood it.
-	emailCodeInterval = time.Minute
+	// At most five codes an hour per account, and EmailCodeInterval apart: each is
+	// a mail to an address outside the server, which must not become a way to flood it.
 	emailCodesPerHour = 5
 )
+
+// EmailCodeInterval is the least time between two codes mailed for one account.
+// Shortened by tests and by localserve's -shorttimers.
+var EmailCodeInterval = time.Minute
 
 // errTooManyCodes is returned when the account's sending limit is reached; Retry
 // is how long until another code can be sent.
@@ -93,9 +96,9 @@ func emailCodeSend(ctx context.Context, log mlog.Log, accountName, accountAddres
 			recent = append(recent, t)
 		}
 	}
-	if n := len(recent); n > 0 && now.Sub(recent[n-1]) < emailCodeInterval {
+	if n := len(recent); n > 0 && now.Sub(recent[n-1]) < EmailCodeInterval {
 		emailCodes.Unlock()
-		return errTooManyCodes{recent[n-1].Add(emailCodeInterval).Sub(now)}
+		return errTooManyCodes{recent[n-1].Add(EmailCodeInterval).Sub(now)}
 	} else if n >= emailCodesPerHour {
 		emailCodes.Unlock()
 		return errTooManyCodes{recent[0].Add(time.Hour).Sub(now)}

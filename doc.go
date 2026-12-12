@@ -825,6 +825,8 @@ during those commands instead of during "data".
 	    	write configuration files and exit
 	  -ip string
 	    	serve on this ip instead of default 127.0.0.1 and ::1. only used when writing configuration, at first launch.
+	  -shorttimers
+	    	for test suites: a connection signed in with a token checks every second whether its session has ended, and a sign-in code can be mailed every second instead of every minute
 
 # mox help
 
