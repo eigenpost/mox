@@ -1,12 +1,18 @@
 # Checks for every push and pull request: formatting, mox's "make check" (vet and
-# staticcheck, with the tools pinned) and mox's tests. A tag like v0.0.15-eigenpost.1
-# also publishes ghcr.io/eigenpost/mox for amd64 and arm64, after the checks pass.
+# staticcheck, with the tools pinned) and mox's tests. A release tag also publishes
+# ghcr.io/eigenpost/mox for amd64 and arm64, after the checks pass.
+#
+# Release tags have four numbers: upstream's version and Eigenpost's release of it, so
+# v0.0.15.4, then v0.0.16.1 after upstream's next. Dependabot, which offers new images to
+# the installer, compares them as plain versions; it read the earlier v0.0.15-eigenpost.N
+# as a variant of its own and never offered the next one. Upstream's three-number tags
+# never publish here.
 name: eigenpost
 
 on:
   push:
     branches: ['**']
-    tags: ['v*-eigenpost*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -45,7 +51,8 @@ jobs:
         run: mkdir -p tmp && TMPDIR=$PWD/tmp make test
 
   image:
-    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-eigenpost')
+    # Only release tags start the workflow as a tag push (see the tags filter above).
+    if: startsWith(github.ref, 'refs/tags/')
     needs: check
     runs-on: ubuntu-latest
     permissions:
