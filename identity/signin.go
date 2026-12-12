@@ -192,7 +192,8 @@ func bearer(v string) (string, bool) {
 }
 
 // SessionCheckInterval is how often a connection signed in with an access token
-// checks whether its session has ended. Changed by tests.
+// checks whether its session has ended. Shortened by tests and by localserve's
+// -shorttimers.
 var SessionCheckInterval = time.Minute
 
 // WatchSession calls ended once session sid has ended, checking every
