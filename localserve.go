@@ -87,7 +87,7 @@ during those commands instead of during "data".
 	c.flag.StringVar(&ip, "ip", "", "serve on this ip instead of default 127.0.0.1 and ::1. only used when writing configuration, at first launch.")
 	c.flag.StringVar(&hostname, "hostname", "localhost", "host name of the server, also in its self-signed certificate next to localhost, for clients reaching it by another name, e.g. a container's service name. only used when writing configuration, at first launch.")
 	c.flag.BoolVar(&initOnly, "initonly", false, "write configuration files and exit")
-	c.flag.BoolVar(&shortTimers, "shorttimers", false, "for test suites: a connection signed in with a token checks every second whether its session has ended, and a sign-in code can be mailed every second instead of every minute")
+	c.flag.BoolVar(&shortTimers, "shorttimers", false, "for test suites: a connection signed in with a token checks every second whether its session has ended, a sign-in code can be mailed every second instead of every minute, and mail from a first-time sender is not delayed")
 	args := c.Parse()
 	if len(args) != 0 {
 		c.Usage()
@@ -162,6 +162,16 @@ during those commands instead of during "data".
 	queue.Localserve = true
 	// Tell DKIM not to fail signatures for TLD localhost.
 	dkim.Localserve = true
+
+	if shortTimers {
+		// Mail from a sender an account hasn't seen waits 15s by default; every
+		// account a test suite makes is new to every sender.
+		var none time.Duration
+		for name, l := range mox.Conf.Static.Listeners {
+			l.SMTP.FirstTimeSenderDelay = &none
+			mox.Conf.Static.Listeners[name] = l
+		}
+	}
 
 	const mtastsdbRefresher = false
 	const sendDMARCReports = false
