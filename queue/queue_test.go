@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -1494,4 +1495,115 @@ func fakeCert(t *testing.T, name string, expired bool) tls.Certificate {
 		Leaf:        cert,
 	}
 	return c
+}
+
+// Scheduled messages taken back or released by the sender.
+func TestTakeBackReleaseNow(t *testing.T) {
+	_, cleanup := setup(t)
+	defer cleanup()
+
+	addr, err := smtp.ParseAddress("mjl@mox.example")
+	tcheck(t, err, "parse address")
+	path := addr.Path()
+	addr2, err := smtp.ParseAddress("other@mox.example")
+	tcheck(t, err, "parse address")
+
+	mf := prepareFile(t)
+	defer os.Remove(mf.Name())
+	defer mf.Close()
+
+	later := time.Now().Add(24 * time.Hour)
+	scheduled := func(rcpt smtp.Path) Msg {
+		qm := MakeMsg(path, rcpt, false, false, int64(len(testmsg)), "<test@localhost>", nil, nil, later, "test")
+		qm.FutureReleaseRequest = "until;" + later.UTC().Format(time.RFC3339)
+		return qm
+	}
+
+	// Two recipients, one submission.
+	qa, qa2 := scheduled(path), scheduled(addr2.Path())
+	err = Add(ctxbg, pkglog, "retired", mf, qa, qa2)
+	tcheck(t, err, "add to queue")
+	msgs, err := List(ctxbg, Filter{Account: "retired"}, Sort{})
+	tcheck(t, err, "list")
+	tcompare(t, len(msgs), 2)
+	baseID := msgs[0].BaseID
+	tcompare(t, baseID != 0 && msgs[1].BaseID == baseID, true)
+
+	// A message that isn't scheduled.
+	err = Add(ctxbg, pkglog, "mjl", mf, MakeMsg(path, path, false, false, int64(len(testmsg)), "<test@localhost>", nil, nil, later, "test"))
+	tcheck(t, err, "add to queue")
+	msgs, err = List(ctxbg, Filter{Account: "mjl"}, Sort{})
+	tcheck(t, err, "list")
+	plainID := msgs[0].ID
+
+	expErr := func(err, exp error) {
+		t.Helper()
+		if !errors.Is(err, exp) {
+			t.Fatalf("got err %v, expected %v", err, exp)
+		}
+	}
+	expErr(TakeBack(ctxbg, pkglog, "mjl", baseID), ErrNotFound)         // Another account's.
+	expErr(ReleaseNow(ctxbg, pkglog, "mjl", baseID), ErrNotFound)       // Another account's.
+	expErr(TakeBack(ctxbg, pkglog, "retired", baseID+100), ErrNotFound) // Unknown.
+	expErr(TakeBack(ctxbg, pkglog, "retired", 0), ErrNotFound)
+	expErr(TakeBack(ctxbg, pkglog, "mjl", plainID), ErrNotFound) // Not scheduled.
+
+	tcheck(t, TakeBack(ctxbg, pkglog, "retired", baseID), "take back")
+	msgs, err = List(ctxbg, Filter{Account: "retired"}, Sort{})
+	tcheck(t, err, "list")
+	tcompare(t, len(msgs), 0)
+	retireds, err := RetiredList(ctxbg, RetiredFilter{}, RetiredSort{})
+	tcheck(t, err, "list retired")
+	tcompare(t, len(retireds), 2)
+	for _, mr := range retireds {
+		tcompare(t, mr.LastResult().Error, "canceled by the sender")
+		tcompare(t, mr.Success, false)
+	}
+	hooks, err := HookList(ctxbg, HookFilter{}, HookSort{})
+	tcheck(t, err, "list hooks")
+	tcompare(t, len(hooks), 2)
+	for _, h := range hooks {
+		tcompare(t, h.OutgoingEvent, string(webhook.EventCanceled))
+	}
+	expErr(TakeBack(ctxbg, pkglog, "retired", baseID), ErrNotFound) // Gone.
+
+	// One recipient: the submission is its ID. A delivery starts between listing and
+	// taking back.
+	err = Add(ctxbg, pkglog, "retired", mf, scheduled(path))
+	tcheck(t, err, "add to queue")
+	msgs, err = List(ctxbg, Filter{Account: "retired"}, Sort{})
+	tcheck(t, err, "list")
+	tcompare(t, len(msgs), 1)
+	id := msgs[0].ID
+	tcompare(t, msgs[0].BaseID, int64(0))
+
+	tcheck(t, ReleaseNow(ctxbg, pkglog, "retired", id), "release now")
+	msgs, err = List(ctxbg, Filter{Account: "retired"}, Sort{})
+	tcheck(t, err, "list")
+	tcompare(t, msgs[0].NextAttempt.After(time.Now()), false)
+
+	dialed := make(chan struct{})
+	proceed := make(chan struct{})
+	smtpclient.DialHook = func(ctx context.Context, dialer smtpclient.Dialer, timeout time.Duration, addr string, laddr net.Addr) (net.Conn, error) {
+		close(dialed)
+		<-proceed
+		return nil, fmt.Errorf("failure from test")
+	}
+	defer func() {
+		smtpclient.DialHook = nil
+	}()
+	resolver := dns.MockResolver{
+		A:  map[string][]string{"mox.example.": {"127.0.0.1"}},
+		MX: map[string][]*net.MX{"mox.example.": {{Host: "mox.example", Pref: 10}}},
+	}
+	tcompare(t, launchWork(pkglog, resolver, map[string]struct{}{}), 1)
+	<-dialed
+	expErr(TakeBack(ctxbg, pkglog, "retired", id), ErrSending)
+	expErr(ReleaseNow(ctxbg, pkglog, "retired", id), ErrSending)
+	close(proceed)
+	<-deliveryResults
+	msgs, err = List(ctxbg, Filter{Account: "retired"}, Sort{})
+	tcheck(t, err, "list")
+	tcompare(t, len(msgs), 1)
+	tcompare(t, msgs[0].Attempts, 1)
 }

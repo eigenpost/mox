@@ -46,6 +46,14 @@ import (
 // it wasn't unique.
 var ErrFromID = errors.New("fromid not unique")
 
+// ErrNotFound and ErrSending are returned by TakeBack and ReleaseNow: the
+// submission is not a scheduled message of the account, or delivery to at least
+// one of its recipients has been attempted.
+var (
+	ErrNotFound = errors.New("no scheduled message")
+	ErrSending  = errors.New("scheduled message is being sent")
+)
+
 var (
 	metricConnection = promauto.NewCounterVec(
 		prometheus.CounterOpts{
@@ -83,7 +91,7 @@ var DBTypes = []any{Msg{}, HoldRule{}, MsgRetired{}, webapi.Suppression{}, Hook{
 var DB *bstore.DB                                                                                 // Exported for making backups.
 
 // Allow requesting delivery starting from up to this interval from time of submission.
-const FutureReleaseIntervalMax = 60 * 24 * time.Hour
+const FutureReleaseIntervalMax = 366 * 24 * time.Hour
 
 // Set for mox localserve, to prevent queueing.
 var Localserve bool
@@ -928,6 +936,84 @@ func failDrop(ctx context.Context, log mlog.Log, filter Filter, fail bool) (affe
 	}
 	kick()
 	return len(msgs), nil
+}
+
+// scheduledMsgs returns the queued messages of submission baseID, the BaseID of
+// a message with multiple recipients or the ID of one with a single recipient.
+// All must be scheduled messages of account that have not been attempted yet.
+func scheduledMsgs(tx *bstore.Tx, account string, baseID int64) ([]Msg, error) {
+	if baseID <= 0 {
+		return nil, ErrNotFound // FilterNonzero would match all.
+	}
+	msgs, err := bstore.QueryTx[Msg](tx).FilterNonzero(Msg{BaseID: baseID}).List()
+	if err == nil && len(msgs) == 0 {
+		msgs, err = bstore.QueryTx[Msg](tx).FilterIDs([]int64{baseID}).FilterEqual("BaseID", int64(0)).List()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("listing messages of submission: %v", err)
+	}
+	if len(msgs) == 0 || slices.ContainsFunc(msgs, func(m Msg) bool { return m.SenderAccount != account || m.FutureReleaseRequest == "" }) {
+		return nil, ErrNotFound
+	}
+	if slices.ContainsFunc(msgs, func(m Msg) bool { return m.Attempts > 0 }) {
+		return nil, ErrSending
+	}
+	return msgs, nil
+}
+
+// TakeBack removes all recipients' messages of a scheduled submission of account
+// from the queue, before any delivery is attempted. No DSN is sent, the messages
+// are retired with webhook event "canceled". Returns ErrNotFound or ErrSending.
+func TakeBack(ctx context.Context, log mlog.Log, account string, baseID int64) error {
+	var msgs []Msg
+	err := DB.Write(ctx, func(tx *bstore.Tx) error {
+		var err error
+		msgs, err = scheduledMsgs(tx, account, baseID)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		for i := range msgs {
+			msgs[i].Results = append(msgs[i].Results, MsgResult{Start: now, Error: "canceled by the sender"})
+		}
+		if err := retireMsgs(log, tx, webhook.EventCanceled, 0, "", nil, msgs...); err != nil {
+			return fmt.Errorf("removing queue messages from database: %w", err)
+		}
+		return metricHoldUpdate(tx)
+	})
+	if err != nil {
+		return err
+	}
+	log.Info("scheduled message canceled by the sender", slog.String("account", account), slog.Int64("baseid", baseID), slog.Int("recipients", len(msgs)))
+	kick()
+	// The messages are retired, a file left behind doesn't undo that.
+	log.Check(removeMsgsFS(log, msgs...), "removing taken back messages from file system")
+	return nil
+}
+
+// ReleaseNow makes a scheduled submission of account due for delivery now,
+// with the same checks as TakeBack.
+func ReleaseNow(ctx context.Context, log mlog.Log, account string, baseID int64) error {
+	err := DB.Write(ctx, func(tx *bstore.Tx) error {
+		msgs, err := scheduledMsgs(tx, account, baseID)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		for _, m := range msgs {
+			m.NextAttempt = now
+			if err := tx.Update(&m); err != nil {
+				return fmt.Errorf("updating next attempt: %v", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	log.Info("scheduled message released by the sender", slog.String("account", account), slog.Int64("baseid", baseID))
+	msgqueueKick()
+	return nil
 }
 
 // RequireTLSSet updates the RequireTLS field of matching messages.

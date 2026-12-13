@@ -4,6 +4,7 @@ package smtpserver
 // todo: test delivering a message to multiple recipients, and with some of them failing.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -1947,7 +1948,31 @@ func TestFutureRelease(t *testing.T) {
 		})
 	}
 
+	// EHLO announces the fork's maximum of 366 days.
+	ts.runRaw(func(conn net.Conn) {
+		defer conn.Close()
+		br := bufio.NewReader(conn)
+		_, err := br.ReadString('\n')
+		tcheck(t, err, "read greeting")
+		_, err = fmt.Fprintf(conn, "EHLO mox.example\r\n")
+		tcheck(t, err, "write ehlo")
+		var found bool
+		for {
+			line, err := br.ReadString('\n')
+			tcheck(t, err, "read ehlo response")
+			found = found || strings.HasPrefix(line, fmt.Sprintf("250-FUTURERELEASE %d ", 366*24*60*60))
+			if strings.HasPrefix(line, "250 ") {
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("no FUTURERELEASE with 366 days in ehlo response")
+		}
+	})
+
 	test(" HOLDFOR=1", "2")
+	test(fmt.Sprintf(" HOLDFOR=%d", 365*24*60*60), "2") // Beyond upstream's 60 days.
+	test(" HOLDUNTIL="+time.Now().Add(365*24*time.Hour).UTC().Format(time.RFC3339), "2")
 	test(" HOLDUNTIL="+time.Now().Add(time.Minute).UTC().Format(time.RFC3339), "2")
 	test(" HOLDUNTIL="+time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano), "2")
 
