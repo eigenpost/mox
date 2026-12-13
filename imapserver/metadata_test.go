@@ -111,6 +111,11 @@ func testMetadata(t *testing.T, uidonly bool) {
 		},
 	})
 
+	// A plain literal is a string, as clients send values with line breaks.
+	// (The reply is a literal too, which this test client doesn't read.)
+	tc.transactf("ok", "setmetadata inbox (/private/lines {6+}\r\na\r\nb.c)")
+	tc.transactf("ok", "setmetadata inbox (/private/lines NIL)")
+
 	// Request with a maximum size, we don't get anything larger.
 	tc.transactf("ok", `setmetadata inbox (/private/another "longer")`)
 	tc.transactf("ok", `getmetadata (maxsize 4) inbox (/private/comment /private/another)`)

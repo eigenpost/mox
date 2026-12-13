@@ -1007,6 +1007,14 @@ func (p *parser) xmetadataKeyValue() (key string, isString bool, value []byte) {
 		value = p.conn.xreadliteral(size, sync)
 		line := p.conn.xreadline(false)
 		p.orig, p.upper, p.o = line, toUpper(line), 0
+	} else if p.hasPrefix("{") {
+		// A plain literal is a string too (RFC 5464: value = nstring / literal8); clients send one for
+		// values with line breaks.
+		size, sync := p.xliteralSize(false, true)
+		value = p.conn.xreadliteral(size, sync)
+		line := p.conn.xreadline(false)
+		p.orig, p.upper, p.o = line, toUpper(line), 0
+		isString = true
 	} else if p.hasPrefix(`"`) {
 		value = []byte(p.xstring())
 		isString = true
