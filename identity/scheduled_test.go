@@ -81,10 +81,10 @@ func TestScheduledEndpoints(t *testing.T) {
 		m := e.(map[string]any)
 		byID[m["id"].(float64)] = m
 	}
-	if m := byID[float64(aliceID)]; m == nil || m["sendAt"] != sendAt.Format(time.RFC3339) || m["recipients"] != float64(2) || m["state"] != "held" {
+	if m := byID[float64(aliceID)]; m == nil || m["sendAt"] != sendAt.Format(time.RFC3339) || m["recipients"] != float64(2) || m["state"] != "held" || m["messageId"] != "<later@example.org>" {
 		t.Fatalf("list entry %v", byID)
 	}
-	if m := byID[float64(aliceSingle)]; m == nil || m["recipients"] != float64(1) || m["state"] != "held" {
+	if m := byID[float64(aliceSingle)]; m == nil || m["recipients"] != float64(1) || m["state"] != "held" || m["messageId"] != "<later@example.org>" {
 		t.Fatalf("list entry %v", byID)
 	}
 

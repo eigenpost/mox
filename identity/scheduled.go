@@ -19,6 +19,9 @@ type scheduledMessage struct {
 	SendAt     string `json:"sendAt"`
 	Recipients int    `json:"recipients"`
 	State      string `json:"state"` // "held" or "sending".
+	// MessageID is the message's Message-ID header, with <>, by which the submitter finds
+	// the id of what it just submitted: the SMTP reply doesn't carry it.
+	MessageID string `json:"messageId"`
 }
 
 // sendAt returns when the sender asked a message to be sent: the value of
@@ -73,7 +76,7 @@ func (h handler) scheduled(log mlog.Log, w http.ResponseWriter, r *http.Request,
 			if !ok {
 				i = len(l)
 				index[id] = i
-				l = append(l, scheduledMessage{id, sendAt(m).UTC().Format(time.RFC3339), 0, "held"})
+				l = append(l, scheduledMessage{ID: id, SendAt: sendAt(m).UTC().Format(time.RFC3339), State: "held", MessageID: m.MessageID})
 			}
 			l[i].Recipients++
 			if m.Attempts > 0 {
