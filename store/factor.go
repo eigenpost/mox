@@ -164,6 +164,23 @@ func HasFactor(ctx context.Context, accountName string) (bool, error) {
 	return exists, nil
 }
 
+// FactorAccounts returns the names of the accounts with a second factor, in
+// one pass over the factors. Recovery codes alone don't count.
+func FactorAccounts(ctx context.Context) (map[string]bool, error) {
+	r := map[string]bool{}
+	if AuthDB == nil {
+		return r, nil
+	}
+	err := bstore.QueryDB[Factor](ctx, AuthDB).ForEach(func(f Factor) error {
+		r[f.AccountName] = true
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing factors: %v", err)
+	}
+	return r, nil
+}
+
 // FactorByCredentialID returns the passkey with the WebAuthn credential id.
 func FactorByCredentialID(ctx context.Context, credentialID string) (Factor, error) {
 	if credentialID == "" {

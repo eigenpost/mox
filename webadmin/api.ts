@@ -1906,6 +1906,17 @@ export class Client {
 		return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params) as FactorInfo[] | null
 	}
 
+	// FactorAddresses answers which of the addresses deliver to an account with a
+	// second factor, in one call for a whole list of people. Addresses that aren't
+	// valid or deliver to no account are left out.
+	async FactorAddresses(addresses: string[] | null): Promise<string[] | null> {
+		const fn: string = "FactorAddresses"
+		const paramTypes: string[][] = [["[]","string"]]
+		const returnTypes: string[][] = [["[]","string"]]
+		const params: any[] = [addresses]
+		return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params) as string[] | null
+	}
+
 	// FactorsReset removes every second factor and recovery code of an account, for
 	// a person who lost them, after checking who asks. It also ends all the
 	// account's sessions and removes its app passwords, and tells the person in their
