@@ -280,6 +280,16 @@ func TestCtl(t *testing.T) {
 	if d, ok := mox.Conf.Domain(dns.Domain{ASCII: "mox2.example"}); !ok || d.SecondFactor != "required" {
 		t.Fatalf("new domain: second factor %q", d.SecondFactor)
 	}
+	// New domains sign DKIM relaxed, which survives receivers rewrapping headers.
+	if d, _ := mox.Conf.Domain(dns.Domain{ASCII: "mox2.example"}); len(d.DKIM.Selectors) == 0 {
+		t.Fatalf("new domain: no dkim selectors")
+	} else {
+		for name, sel := range d.DKIM.Selectors {
+			if !sel.Canonicalization.HeaderRelaxed || !sel.Canonicalization.BodyRelaxed {
+				t.Fatalf("new domain: selector %s signs %+v, want relaxed", name, sel.Canonicalization)
+			}
+		}
+	}
 
 	// "accountadd"
 	testctl(func(xctl *ctl) {
