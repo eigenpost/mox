@@ -17,6 +17,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -2233,6 +2234,135 @@ func (Admin) DomainSecondFactorSave(ctx context.Context, domainName, secondFacto
 		return nil
 	})
 	xcheckf(ctx, err, "saving second factor setting")
+}
+
+// HandedCertificate is a certificate handed in with CertificateAdd.
+type HandedCertificate struct {
+	Names    []string // As in the certificate, the first names its file.
+	NotAfter time.Time
+}
+
+// Serializes changes to the handed-in certificates.
+var handedCertsMutex sync.Mutex
+
+// handedCertName returns name, an exact DNS name or a "*." wildcard, in lower-case
+// ASCII.
+func handedCertName(name string) (string, error) {
+	base, wildcard := strings.CutPrefix(name, "*.")
+	d, err := dns.ParseDomain(base)
+	if err != nil {
+		return "", err
+	}
+	if wildcard {
+		return "*." + d.ASCII, nil
+	}
+	return d.ASCII, nil
+}
+
+// CertificateAdd hands in a certificate, ordered elsewhere (e.g. with a DNS
+// proof), that mox serves instead of its ACME certificates for the names it
+// covers, except to incoming SMTP, which keeps ACME's certificates for DANE.
+// chainPEM holds the certificate first, then its intermediates; keyPEM its private
+// key. It must be valid now, and every name must be one mox requests ACME
+// certificates for, or a wildcard one label above one. It replaces a certificate
+// with the same first name. Kept across restarts.
+func (Admin) CertificateAdd(ctx context.Context, chainPEM, keyPEM string) {
+	log := pkglog.WithContext(ctx)
+	cert, err := tls.X509KeyPair([]byte(chainPEM), []byte(keyPEM))
+	xcheckuserf(ctx, err, "checking certificate and private key")
+	leaf := cert.Leaf
+	if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+		xusererrorf(ctx, "certificate is valid from %s until %s, not now", leaf.NotBefore.Format(time.RFC3339), leaf.NotAfter.Format(time.RFC3339))
+	}
+	if len(leaf.DNSNames) == 0 {
+		xusererrorf(ctx, "certificate has no names")
+	}
+
+	served := map[string]bool{}
+	parents := map[string]bool{}
+	for _, acme := range mox.Conf.Static.ACME {
+		if acme.Manager == nil {
+			continue
+		}
+		for _, h := range acme.Manager.Hostnames() {
+			served[h.ASCII] = true
+			if _, parent, ok := strings.Cut(h.ASCII, "."); ok {
+				parents[parent] = true
+			}
+		}
+	}
+	var first string
+	for i, name := range leaf.DNSNames {
+		n, err := handedCertName(name)
+		xcheckuserf(ctx, err, "parsing name %q in certificate", name)
+		if base, wildcard := strings.CutPrefix(n, "*."); wildcard && !parents[base] || !wildcard && !served[n] {
+			xusererrorf(ctx, "mox does not serve %s", name)
+		}
+		if i == 0 {
+			first = n
+		}
+	}
+
+	// Stored as parsed: the chain, then the key as PKCS8.
+	var data []byte
+	for _, der := range cert.Certificate {
+		data = append(data, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	xcheckuserf(ctx, err, "encoding private key")
+	data = append(data, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})...)
+
+	handedCertsMutex.Lock()
+	defer handedCertsMutex.Unlock()
+	dir := mox.HandedCertsDir()
+	err = os.MkdirAll(dir, 0700)
+	xcheckf(ctx, err, "making directory for handed-in certificates")
+	// Written next to it and renamed, so a reader never sees half a file.
+	f, err := os.CreateTemp(dir, ".new-*")
+	xcheckf(ctx, err, "creating certificate file")
+	defer func() {
+		err := os.Remove(f.Name())
+		if err != nil && !os.IsNotExist(err) {
+			log.Errorx("removing temporary certificate file", err)
+		}
+	}()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	xcheckf(ctx, err, "writing certificate file")
+	err = os.Rename(f.Name(), filepath.Join(dir, first+".pem"))
+	xcheckf(ctx, err, "installing certificate file")
+	mox.LoadHandedCerts(log)
+}
+
+// Certificates lists the handed-in certificates.
+func (Admin) Certificates(ctx context.Context) []HandedCertificate {
+	log := pkglog.WithContext(ctx)
+	l := []HandedCertificate{}
+	for _, c := range mox.ReadHandedCerts(log, mox.HandedCertsDir()) {
+		l = append(l, HandedCertificate{c.Leaf.DNSNames, c.Leaf.NotAfter})
+	}
+	return l
+}
+
+// CertificateRemove removes the handed-in certificate with first name name; mox
+// goes back to its ACME certificates for its names. Nothing happens when there is
+// none.
+func (Admin) CertificateRemove(ctx context.Context, name string) {
+	log := pkglog.WithContext(ctx)
+	n, err := handedCertName(name)
+	xcheckuserf(ctx, err, "parsing name")
+	handedCertsMutex.Lock()
+	defer handedCertsMutex.Unlock()
+	err = os.Remove(filepath.Join(mox.HandedCertsDir(), n+".pem"))
+	if err != nil && !os.IsNotExist(err) {
+		xcheckf(ctx, err, "removing certificate file")
+	}
+	mox.LoadHandedCerts(log)
 }
 
 // xcheckaccount fails with a user error for an account that isn't configured.

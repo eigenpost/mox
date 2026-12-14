@@ -981,6 +981,52 @@
 			"Returns": []
 		},
 		{
+			"Name": "CertificateAdd",
+			"Docs": "CertificateAdd hands in a certificate, ordered elsewhere (e.g. with a DNS\nproof), that mox serves instead of its ACME certificates for the names it\ncovers, except to incoming SMTP, which keeps ACME's certificates for DANE.\nchainPEM holds the certificate first, then its intermediates; keyPEM its private\nkey. It must be valid now, and every name must be one mox requests ACME\ncertificates for, or a wildcard one label above one. It replaces a certificate\nwith the same first name. Kept across restarts.",
+			"Params": [
+				{
+					"Name": "chainPEM",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "keyPEM",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
+			"Name": "Certificates",
+			"Docs": "Certificates lists the handed-in certificates.",
+			"Params": [],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"HandedCertificate"
+					]
+				}
+			]
+		},
+		{
+			"Name": "CertificateRemove",
+			"Docs": "CertificateRemove removes the handed-in certificate with first name name; mox\ngoes back to its ACME certificates for its names. Nothing happens when there is\nnone.",
+			"Params": [
+				{
+					"Name": "name",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "AccountSuppressionList",
 			"Docs": "AccountSuppressionList lists the addresses an account's outgoing mail isn't\ndelivered to, as the account's own SuppressionList does.",
 			"Params": [
@@ -5799,6 +5845,27 @@
 					"Docs": "Nil until first used.",
 					"Typewords": [
 						"nullable",
+						"timestamp"
+					]
+				}
+			]
+		},
+		{
+			"Name": "HandedCertificate",
+			"Docs": "HandedCertificate is a certificate handed in with CertificateAdd.",
+			"Fields": [
+				{
+					"Name": "Names",
+					"Docs": "As in the certificate, the first names its file.",
+					"Typewords": [
+						"[]",
+						"string"
+					]
+				},
+				{
+					"Name": "NotAfter",
+					"Docs": "",
+					"Typewords": [
 						"timestamp"
 					]
 				}
