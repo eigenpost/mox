@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	cryptorand "crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -128,4 +129,64 @@ func TestAdminCertificates(t *testing.T) {
 	api.CertificateRemove(ctxbg, "MOX.example")
 	tcompare(t, api.Certificates(ctxbg), []HandedCertificate{})
 	tcompare(t, available("mox.example"), false)
+}
+
+func TestAdminCertificatesKeyCerts(t *testing.T) {
+	// A listener with a static wildcard certificate, as set up by hand.
+	dir := t.TempDir()
+	now := time.Now()
+	staticChain, staticKey := handedCertPEM(t, now.Add(-time.Hour), now.Add(time.Hour), "*.mox.example")
+	err := os.WriteFile(filepath.Join(dir, "static.crt"), []byte(staticChain), 0o600)
+	tcheck(t, err, "write certificate")
+	err = os.WriteFile(filepath.Join(dir, "static.key"), []byte(staticKey), 0o600)
+	tcheck(t, err, "write key")
+	buf, err := os.ReadFile("../testdata/webadmin/mox.conf")
+	tcheck(t, err, "read config")
+	conf := strings.Replace(string(buf), "\t\tIPs:\n\t\t\t- 0.0.0.0\n", "\t\tIPs:\n\t\t\t- 0.0.0.0\n\t\tTLS:\n\t\t\tKeyCerts:\n\t\t\t\t-\n\t\t\t\t\tCertFile: static.crt\n\t\t\t\t\tKeyFile: static.key\n", 1)
+	err = os.WriteFile(filepath.Join(dir, "mox.conf"), []byte(conf), 0o600)
+	tcheck(t, err, "write config")
+	buf, err = os.ReadFile("../testdata/webadmin/domains.conf")
+	tcheck(t, err, "read config")
+	err = os.WriteFile(filepath.Join(dir, "domains.conf"), buf, 0o600)
+	tcheck(t, err, "write config")
+	mox.ConfigStaticPath = filepath.Join(dir, "mox.conf")
+	mox.ConfigDynamicPath = filepath.Join(dir, "domains.conf")
+	// The key files are read directly, not passed in by a root process.
+	mox.FilesImmediate = true
+	mox.MustLoadConfig(true, false)
+	defer func() {
+		mox.FilesImmediate = false
+		mox.ConfigStaticPath = filepath.FromSlash("../testdata/webadmin/mox.conf")
+		mox.ConfigDynamicPath = filepath.FromSlash("../testdata/webadmin/domains.conf")
+		mox.MustLoadConfig(true, false)
+	}()
+
+	ltls := mox.Conf.Static.Listeners["local"].TLS
+	served := func(cfg *tls.Config, name string) string {
+		t.Helper()
+		if cfg.GetCertificate != nil {
+			c, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: name})
+			tcheck(t, err, "get certificate")
+			if c != nil {
+				return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Certificate[0]}))
+			}
+		}
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cfg.Certificates[0].Certificate[0]}))
+	}
+	tcompare(t, served(ltls.Config, "imap.mox.example"), staticChain)
+
+	// Refused: a name no listener serves.
+	api := Admin{}
+	c, k := handedCertPEM(t, now.Add(-time.Hour), now.Add(time.Hour), "*.other.example")
+	tneedErrorCode(t, "user:error", func() { api.CertificateAdd(ctxbg, c, k) })
+
+	// The same wildcard replaces the static one, except for incoming SMTP.
+	c, k = handedCertPEM(t, now.Add(-time.Hour), now.Add(2*time.Hour), "*.mox.example")
+	api.CertificateAdd(ctxbg, c, k)
+	tcompare(t, served(ltls.Config, "imap.mox.example"), c)
+	tcompare(t, served(ltls.ConfigFallback, "imap.mox.example"), staticChain)
+	tcompare(t, served(ltls.Config, "mox.example"), staticChain)
+
+	api.CertificateRemove(ctxbg, "*.mox.example")
+	tcompare(t, served(ltls.Config, "imap.mox.example"), staticChain)
 }

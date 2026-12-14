@@ -2278,16 +2278,39 @@ func (Admin) CertificateAdd(ctx context.Context, chainPEM, keyPEM string) {
 		xusererrorf(ctx, "certificate has no names")
 	}
 
+	// Names mox serves: ACME hosts, and the names in listeners' static KeyCerts,
+	// whose wildcards ("*.x" as wild[x]) a handed-in certificate may replace.
 	served := map[string]bool{}
 	parents := map[string]bool{}
+	wild := map[string]bool{}
+	addServed := func(name string) {
+		name = strings.ToLower(name)
+		if base, ok := strings.CutPrefix(name, "*."); ok {
+			wild[base] = true
+			return
+		}
+		served[name] = true
+		if _, parent, ok := strings.Cut(name, "."); ok {
+			parents[parent] = true
+		}
+	}
 	for _, acme := range mox.Conf.Static.ACME {
 		if acme.Manager == nil {
 			continue
 		}
 		for _, h := range acme.Manager.Hostnames() {
-			served[h.ASCII] = true
-			if _, parent, ok := strings.Cut(h.ASCII, "."); ok {
-				parents[parent] = true
+			addServed(h.ASCII)
+		}
+	}
+	for _, l := range mox.Conf.Static.Listeners {
+		if l.TLS == nil || l.TLS.ACME != "" || l.TLS.Config == nil {
+			continue
+		}
+		for _, c := range l.TLS.Config.Certificates {
+			if c.Leaf != nil {
+				for _, name := range c.Leaf.DNSNames {
+					addServed(name)
+				}
 			}
 		}
 	}
@@ -2295,7 +2318,9 @@ func (Admin) CertificateAdd(ctx context.Context, chainPEM, keyPEM string) {
 	for i, name := range leaf.DNSNames {
 		n, err := handedCertName(name)
 		xcheckuserf(ctx, err, "parsing name %q in certificate", name)
-		if base, wildcard := strings.CutPrefix(n, "*."); wildcard && !parents[base] || !wildcard && !served[n] {
+		base, wildcard := strings.CutPrefix(n, "*.")
+		_, parent, _ := strings.Cut(n, ".")
+		if wildcard && !parents[base] && !wild[base] || !wildcard && !served[n] && !wild[parent] {
 			xusererrorf(ctx, "mox does not serve %s", name)
 		}
 		if i == 0 {

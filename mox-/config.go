@@ -2196,10 +2196,17 @@ func loadTLSKeyCerts(configFile, kind string, ctls *config.TLS) error {
 		}
 		certs = append(certs, cert)
 	}
-	ctls.Config = &tls.Config{
+	// Incoming SMTP keeps the static certificates, so DANE records stay right.
+	ctls.ConfigFallback = &tls.Config{
 		Certificates: certs,
 	}
-	ctls.ConfigFallback = ctls.Config
+	ctls.Config = &tls.Config{
+		Certificates: certs,
+		// Nil, nil falls back to Certificates.
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return keyCertsHanded.Get(hello.ServerName), nil
+		},
+	}
 	return nil
 }
 
