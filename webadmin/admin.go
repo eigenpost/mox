@@ -2191,6 +2191,26 @@ func (Admin) Factors(ctx context.Context, accountName string) []store.FactorInfo
 	return l
 }
 
+// FactorAddresses answers which of the addresses deliver to an account with a
+// second factor, in one call for a whole list of people. Addresses that aren't
+// valid or deliver to no account are left out.
+func (Admin) FactorAddresses(ctx context.Context, addresses []string) []string {
+	accounts, err := store.FactorAccounts(ctx)
+	xcheckf(ctx, err, "listing factors")
+	r := []string{}
+	for _, address := range addresses {
+		addr, err := smtp.ParseAddress(address)
+		if err != nil {
+			continue
+		}
+		accountName, _, _, _, err := mox.LookupAddress(addr.Localpart, addr.Domain, false, false, false)
+		if err == nil && accounts[accountName] {
+			r = append(r, address)
+		}
+	}
+	return r
+}
+
 // FactorsReset removes every second factor and recovery code of an account, for
 // a person who lost them, after checking who asks. It also ends all the
 // account's sessions and removes its app passwords, and tells the person in their

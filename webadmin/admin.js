@@ -922,6 +922,16 @@ var api;
 			const params = [accountName];
 			return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params);
 		}
+		// FactorAddresses answers which of the addresses deliver to an account with a
+		// second factor, in one call for a whole list of people. Addresses that aren't
+		// valid or deliver to no account are left out.
+		async FactorAddresses(addresses) {
+			const fn = "FactorAddresses";
+			const paramTypes = [["[]", "string"]];
+			const returnTypes = [["[]", "string"]];
+			const params = [addresses];
+			return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params);
+		}
 		// FactorsReset removes every second factor and recovery code of an account, for
 		// a person who lost them, after checking who asks. It also ends all the
 		// account's sessions and removes its app passwords, and tells the person in their

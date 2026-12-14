@@ -52,6 +52,8 @@ func TestAdminFactors(t *testing.T) {
 	s, _, err := store.IdentitySessionAdd(ctxbg, "webmail", "mjl", "mjl@mox.example", "", "")
 	tcheck(t, err, "add session")
 
+	tcompare(t, api.FactorAddresses(ctxbg, []string{"mjl@mox.example", "nobody@mox.example", "not an address"}), []string{"mjl@mox.example"})
+
 	l := api.Factors(ctxbg, "mjl")
 	tcompare(t, len(l), 2)
 	tcompare(t, l[0].Name, "Phone")

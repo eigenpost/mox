@@ -927,6 +927,28 @@
 			]
 		},
 		{
+			"Name": "FactorAddresses",
+			"Docs": "FactorAddresses answers which of the addresses deliver to an account with a\nsecond factor, in one call for a whole list of people. Addresses that aren't\nvalid or deliver to no account are left out.",
+			"Params": [
+				{
+					"Name": "addresses",
+					"Typewords": [
+						"[]",
+						"string"
+					]
+				}
+			],
+			"Returns": [
+				{
+					"Name": "r0",
+					"Typewords": [
+						"[]",
+						"string"
+					]
+				}
+			]
+		},
+		{
 			"Name": "FactorsReset",
 			"Docs": "FactorsReset removes every second factor and recovery code of an account, for\na person who lost them, after checking who asks. It also ends all the\naccount's sessions and removes its app passwords, and tells the person in their\nInbox.",
 			"Params": [
