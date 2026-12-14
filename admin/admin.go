@@ -187,8 +187,11 @@ func MakeDomainConfig(ctx context.Context, domain, hostname dns.Domain, accountN
 			// Example from RFC has 5 day between signing and expiration. ../rfc/6376:1393
 			// Expiration is not intended as antireplay defense, but it may help. ../rfc/6376:1340
 			// Messages in the wild have been observed with 2 hours and 1 year expiration.
-			Expiration:     "72h",
-			PrivateKeyFile: keyPath,
+			Expiration: "72h",
+			// Relaxed, as large receivers sign: Microsoft rewraps headers in transit,
+			// which breaks a simple signature.
+			Canonicalization: config.Canonicalization{HeaderRelaxed: true, BodyRelaxed: true},
+			PrivateKeyFile:   keyPath,
 		}
 		return nil
 	}
