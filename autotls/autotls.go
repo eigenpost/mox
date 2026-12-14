@@ -81,15 +81,30 @@ type Manager struct {
 	sync.Mutex
 	hosts map[dns.Domain]struct{}
 
-	// Certificates handed in from outside (e.g. ordered with a DNS proof), by
-	// lower-case name: exact names and "*." wildcards one label deep.
-	handed atomic.Pointer[map[string]*tls.Certificate]
+	// Certificates handed in from outside (e.g. ordered with a DNS proof).
+	handed HandedCerts
+}
+
+// HandedCerts holds certificates handed in from outside, by lower-case name: exact
+// names and "*." wildcards one label deep. The zero value holds none.
+type HandedCerts struct {
+	byName atomic.Pointer[map[string]*tls.Certificate]
 }
 
 // SetHandedCertificates replaces the certificates handed in from outside. They are
-// served before ACME for the names they cover, except to incoming SMTP. Each must
-// have its Leaf set. When names overlap, the one valid longest wins.
+// served before ACME for the names they cover, except to incoming SMTP.
 func (m *Manager) SetHandedCertificates(certs []*tls.Certificate) {
+	m.handed.Set(certs)
+}
+
+// handedCertificate returns a handed-in certificate that covers name, see HandedCerts.Get.
+func (m *Manager) handedCertificate(name string) *tls.Certificate {
+	return m.handed.Get(name)
+}
+
+// Set replaces the certificates. Each must have its Leaf set. When names overlap,
+// the one valid longest wins.
+func (h *HandedCerts) Set(certs []*tls.Certificate) {
 	byName := map[string]*tls.Certificate{}
 	for _, c := range certs {
 		for _, name := range c.Leaf.DNSNames {
@@ -99,13 +114,13 @@ func (m *Manager) SetHandedCertificates(certs []*tls.Certificate) {
 			}
 		}
 	}
-	m.handed.Store(&byName)
+	h.byName.Store(&byName)
 }
 
-// handedCertificate returns a handed-in certificate that covers name and is valid
-// now, by exact name or by a wildcard one label deep, or nil.
-func (m *Manager) handedCertificate(name string) *tls.Certificate {
-	byName := m.handed.Load()
+// Get returns a certificate that covers name and is valid now, by exact name or
+// by a wildcard one label deep, or nil.
+func (h *HandedCerts) Get(name string) *tls.Certificate {
+	byName := h.byName.Load()
 	if byName == nil {
 		return nil
 	}

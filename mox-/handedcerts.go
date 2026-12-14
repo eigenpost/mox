@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mjl-/mox/autotls"
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/mlog"
 )
@@ -50,8 +51,14 @@ func ReadHandedCerts(log mlog.Log, dir string) []*tls.Certificate {
 	return certs
 }
 
-// setHandedCerts gives certs to every ACME manager, replacing what they had.
+// keyCertsHanded holds the handed-in certificates for listeners with static
+// KeyCerts, served before those for the names they cover, except to incoming SMTP.
+var keyCertsHanded autotls.HandedCerts
+
+// setHandedCerts gives certs to every ACME manager and to the KeyCerts listeners,
+// replacing what they had.
 func setHandedCerts(acmes map[string]config.ACME, certs []*tls.Certificate) {
+	keyCertsHanded.Set(certs)
 	for _, acme := range acmes {
 		if acme.Manager != nil {
 			acme.Manager.SetHandedCertificates(certs)
