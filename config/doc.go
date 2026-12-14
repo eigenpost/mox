@@ -834,15 +834,16 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	# and sign in with those tokens instead of the password. Endpoints are served
 	# under /identity/ on every listener with AdminHTTP or AdminHTTPS: token
 	# (password, refresh_token, factor, passkey_options and passkey grants), revoke,
-	# keys, app-passwords/ and factors/ (second factors: authenticator apps, passkeys
-	# and recovery codes; an account with a factor signs in with the password and the
-	# factor, or with a passkey alone). Access tokens are signed with an Ed25519 key
-	# kept in the data directory as identity.key, authenticator app secrets are sealed
-	# with a key in identity-factor.key, both included in backups. Access tokens are
-	# accepted with SASL OAUTHBEARER and XOAUTH2 on IMAP, Submission and ManageSieve
-	# once TLS is active, and with HTTP Authorization Bearer on CalDAV. Never on SMTP
-	# delivery or the account and admin web pages. If absent, there are no endpoints
-	# and no token sign-in. (optional)
+	# keys, app-passwords/, scheduled/ (the account's messages held for later delivery
+	# with FUTURERELEASE: list, cancel and release) and factors/ (second factors:
+	# authenticator apps, passkeys and recovery codes; an account with a factor signs
+	# in with the password and the factor, or with a passkey alone). Access tokens are
+	# signed with an Ed25519 key kept in the data directory as identity.key,
+	# authenticator app secrets are sealed with a key in identity-factor.key, both
+	# included in backups. Access tokens are accepted with SASL OAUTHBEARER and
+	# XOAUTH2 on IMAP, Submission and ManageSieve once TLS is active, and with HTTP
+	# Authorization Bearer on CalDAV. Never on SMTP delivery or the account and admin
+	# web pages. If absent, there are no endpoints and no token sign-in. (optional)
 	Identity:
 
 		# Apps that may trade a password for tokens, keyed by client id: 1 to 64
