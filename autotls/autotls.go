@@ -24,9 +24,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/acme"
@@ -78,6 +80,47 @@ type Manager struct {
 
 	sync.Mutex
 	hosts map[dns.Domain]struct{}
+
+	// Certificates handed in from outside (e.g. ordered with a DNS proof), by
+	// lower-case name: exact names and "*." wildcards one label deep.
+	handed atomic.Pointer[map[string]*tls.Certificate]
+}
+
+// SetHandedCertificates replaces the certificates handed in from outside. They are
+// served before ACME for the names they cover, except to incoming SMTP. Each must
+// have its Leaf set. When names overlap, the one valid longest wins.
+func (m *Manager) SetHandedCertificates(certs []*tls.Certificate) {
+	byName := map[string]*tls.Certificate{}
+	for _, c := range certs {
+		for _, name := range c.Leaf.DNSNames {
+			name = strings.ToLower(name)
+			if cur := byName[name]; cur == nil || c.Leaf.NotAfter.After(cur.Leaf.NotAfter) {
+				byName[name] = c
+			}
+		}
+	}
+	m.handed.Store(&byName)
+}
+
+// handedCertificate returns a handed-in certificate that covers name and is valid
+// now, by exact name or by a wildcard one label deep, or nil.
+func (m *Manager) handedCertificate(name string) *tls.Certificate {
+	byName := m.handed.Load()
+	if byName == nil {
+		return nil
+	}
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	candidates := []string{name}
+	if _, parent, ok := strings.Cut(name, "."); ok {
+		candidates = append(candidates, "*."+parent)
+	}
+	now := time.Now()
+	for _, n := range candidates {
+		if c := (*byName)[n]; c != nil && !now.Before(c.Leaf.NotBefore) && !now.After(c.Leaf.NotAfter) {
+			return c
+		}
+	}
+	return nil
 }
 
 // Load returns an initialized autotls manager for "name" (used for the ACME key
@@ -234,6 +277,16 @@ func (m *Manager) loggingGetCertificate(hello *tls.ClientHelloInfo, fallbackHost
 		return nil, nil
 	}
 
+	// Handed-in certificates come first, but never for incoming SMTP
+	// (fallbackUnknownSNI), which keeps ACME's certificates and host keys so DANE
+	// records stay right, and never for ACME's own tls-alpn-01 challenges.
+	if !fallbackUnknownSNI && !slices.Contains(hello.SupportedProtos, acme.ALPNProto) {
+		if c := m.handedCertificate(hello.ServerName); c != nil {
+			log.Debug("using handed-in certificate")
+			return c, nil
+		}
+	}
+
 	cert, err := m.Manager.GetCertificate(hello)
 	if err != nil && errors.Is(err, errHostNotAllowed) {
 		if !fallbackUnknownSNI {
@@ -284,8 +337,12 @@ func (m *Manager) TLSConfig(fallbackHostname dns.Domain, fallbackNoSNI, fallback
 }
 
 // CertAvailable checks whether a non-expired ECDSA certificate is available in the
-// cache for host. No other checks than expiration are done.
+// cache for host, or a handed-in certificate covers it. No other checks than
+// expiration are done.
 func (m *Manager) CertAvailable(ctx context.Context, log mlog.Log, host dns.Domain) (bool, error) {
+	if m.handedCertificate(host.ASCII) != nil {
+		return true, nil
+	}
 	ck := host.ASCII // Would be "+rsa" for rsa keys.
 	data, err := m.Manager.Cache.Get(ctx, ck)
 	if err != nil && errors.Is(err, autocert.ErrCacheMiss) {
