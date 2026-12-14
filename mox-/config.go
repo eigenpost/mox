@@ -773,6 +773,9 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 
 		c.ACME[name] = acme
 	}
+	if !checkOnly {
+		setHandedCerts(c.ACME, ReadHandedCerts(log, dataDirPath(configFile, c.DataDir, "handed-certs")))
+	}
 
 	var haveUnspecifiedSMTPListener bool
 	for name, l := range c.Listeners {

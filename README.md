@@ -9,3 +9,9 @@ A fork of [mox](https://github.com/mjl-/mox), the mail server, that adds:
 - **CalDAV** (RFC 4791) calendars, with sync-collection (RFC 6578) and `/.well-known/caldav`.
 - **Admin API** calls for an account's suppression list, junk filter, rejects mailbox and retired
   periods.
+- **Handed-in certificates**: admin API calls `CertificateAdd(chainPEM, keyPEM)`, `Certificates()` and
+  `CertificateRemove(name)` take certificates ordered elsewhere, such as wildcards ordered with a DNS
+  proof. mox serves them instead of its ACME certificates for the names they cover (exact, or a wildcard
+  one label deep), except to incoming SMTP, which keeps ACME's certificates so DANE records stay right.
+  Each name must be one mox serves, or a wildcard over one. They are kept in
+  `<DataDir>/handed-certs/`, one file per certificate named after its first name, and read at start.
