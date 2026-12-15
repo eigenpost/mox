@@ -15,6 +15,7 @@ import (
 	"github.com/emersion/go-webdav"
 	"github.com/emersion/go-webdav/caldav"
 
+	"github.com/mjl-/mox/davauth"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/store"
@@ -68,7 +69,7 @@ func TestServer(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.Handle("/dav/cal/", NewServer("/dav/cal/", false))
-	mux.Handle("/.well-known/caldav", WellKnownHandler("/dav/cal/"))
+	mux.Handle("/.well-known/caldav", davauth.WellKnownHandler("/dav/cal/"))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
