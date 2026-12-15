@@ -942,6 +942,8 @@ var DBTypes = []any{
 	Calendar{},
 	CalendarObject{},
 	SendKey{},
+	AddressBook{},
+	ContactObject{},
 }
 
 // Account holds the information about a user, includings mailboxes, messages, imap subscriptions.

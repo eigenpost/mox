@@ -1058,7 +1058,7 @@ List the app passwords of an account, without their values.
 
 App passwords are made by the person, one per device or mail app, and are used
 as the password on IMAP, submission and ManageSieve (scope mail or both), or
-CalDAV (scope calendar or both).
+CalDAV and CardDAV (scope calendar or both).
 
 	usage: mox config apppassword list account
 
@@ -1076,8 +1076,8 @@ Make a client for the identity service and print its secret.
 
 An app configured as client of the identity service trades an account's
 password for tokens, and signs in with those tokens on IMAP, submission,
-ManageSieve and CalDAV. The id is 1 to 64 characters a-z, 0-9 and '-', the name
-shows in the login history.
+ManageSieve, CalDAV and CardDAV. The id is 1 to 64 characters a-z, 0-9 and
+'-', the name shows in the login history.
 
 The secret is printed once and can't be shown again. Only its bcrypt hash goes
 in mox.conf. mox never rewrites mox.conf, so the client is printed for you to

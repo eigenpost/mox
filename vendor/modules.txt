@@ -7,10 +7,14 @@ github.com/cespare/xxhash/v2
 # github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
 ## explicit; go 1.13
 github.com/emersion/go-ical
+# github.com/emersion/go-vcard v0.0.0-20241024213814-c9703dde27ff
+## explicit; go 1.13
+github.com/emersion/go-vcard
 # github.com/emersion/go-webdav v0.0.0-00010101000000-000000000000 => ../go-webdav
 ## explicit; go 1.13
 github.com/emersion/go-webdav
 github.com/emersion/go-webdav/caldav
+github.com/emersion/go-webdav/carddav
 github.com/emersion/go-webdav/internal
 # github.com/fxamacker/cbor/v2 v2.9.2
 ## explicit; go 1.20

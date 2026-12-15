@@ -512,6 +512,42 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# limiting and for the "secure" status of cookies. (optional)
 				Forwarded: false
 
+			# Like CardDAVHTTPS, but with plain HTTP, without TLS. (optional)
+			CardDAVHTTP:
+				Enabled: false
+
+				# Default 80 for HTTP and 443 for HTTPS. See Hostname at Listener for hostname
+				# matching behaviour. (optional)
+				Port: 0
+
+				# Path to serve requests on. Should end with a slash, related to cookie paths.
+				# (optional)
+				Path:
+
+				# If set, X-Forwarded-* headers are used for the remote IP address for rate
+				# limiting and for the "secure" status of cookies. (optional)
+				Forwarded: false
+
+			# CardDAV, for contact apps to keep an account's address book in sync, signing in
+			# like CalDAV, with HTTPS (requires a TLS config). App passwords of scope calendar
+			# also open CardDAV. Default path is /dav/card/. The port also answers
+			# /.well-known/carddav for discovery. Served before WebHandlers, like CalDAV.
+			# (optional)
+			CardDAVHTTPS:
+				Enabled: false
+
+				# Default 80 for HTTP and 443 for HTTPS. See Hostname at Listener for hostname
+				# matching behaviour. (optional)
+				Port: 0
+
+				# Path to serve requests on. Should end with a slash, related to cookie paths.
+				# (optional)
+				Path:
+
+				# If set, X-Forwarded-* headers are used for the remote IP address for rate
+				# limiting and for the "secure" status of cookies. (optional)
+				Forwarded: false
+
 			# Serve prometheus metrics, for monitoring. You should not enable this on a public
 			# IP. (optional)
 			MetricsHTTP:
@@ -824,9 +860,9 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	# IPv6), which gives the client address used for logging, login history, rate
 	# limits and blocking after failed authentication attempts. A connection without a
 	# valid header is closed. A header with the LOCAL command keeps the proxy's own
-	# address. SMTP delivery on port 25 never reads a header. CalDAV believes the
-	# first address in the X-Forwarded-For HTTP header of requests from these
-	# addresses. (optional)
+	# address. SMTP delivery on port 25 never reads a header. CalDAV and CardDAV
+	# believe the first address in the X-Forwarded-For HTTP header of requests from
+	# these addresses. (optional)
 	TrustedProxies:
 		-
 
@@ -842,8 +878,9 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 	# authenticator app secrets are sealed with a key in identity-factor.key, both
 	# included in backups. Access tokens are accepted with SASL OAUTHBEARER and
 	# XOAUTH2 on IMAP, Submission and ManageSieve once TLS is active, and with HTTP
-	# Authorization Bearer on CalDAV. Never on SMTP delivery or the account and admin
-	# web pages. If absent, there are no endpoints and no token sign-in. (optional)
+	# Authorization Bearer on CalDAV and CardDAV. Never on SMTP delivery or the
+	# account and admin web pages. If absent, there are no endpoints and no token
+	# sign-in. (optional)
 	Identity:
 
 		# Apps that may trade a password for tokens, keyed by client id: 1 to 64
@@ -1116,11 +1153,11 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 			# required or optional. Empty means optional. Only with the identity service
 			# configured. While required, the main password of such an account signs in only
 			# at the identity service, which asks for the second factor, and is refused on
-			# IMAP, Submission, ManageSieve, CalDAV, the webmail and account web pages and the
-			# webapi: mail apps use app passwords, Eigenpost's apps tokens and software send
-			# keys. An account without a factor yet gets tokens that only work to set one up.
-			# Domains added with 'mox config domain add' or the admin pages are written as
-			# required. (optional)
+			# IMAP, Submission, ManageSieve, CalDAV, CardDAV, the webmail and account web
+			# pages and the webapi: mail apps use app passwords, Eigenpost's apps tokens and
+			# software send keys. An account without a factor yet gets tokens that only work
+			# to set one up. Domains added with 'mox config domain add' or the admin pages are
+			# written as required. (optional)
 			SecondFactor:
 
 	# Accounts represent mox users, each with a password and email address(es) to

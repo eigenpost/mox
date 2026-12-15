@@ -29,7 +29,7 @@ type AppPasswordScope string
 
 const (
 	AppPasswordMail     AppPasswordScope = "mail"     // IMAP, submission, ManageSieve.
-	AppPasswordCalendar AppPasswordScope = "calendar" // CalDAV.
+	AppPasswordCalendar AppPasswordScope = "calendar" // CalDAV and CardDAV.
 	AppPasswordBoth     AppPasswordScope = "both"
 )
 
