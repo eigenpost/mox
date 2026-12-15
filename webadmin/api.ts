@@ -1184,7 +1184,7 @@ export type Localpart = string
 // AppPasswordScope is what an app password may be used for.
 export enum AppPasswordScope {
 	AppPasswordMail = "mail",  // IMAP, submission, ManageSieve.
-	AppPasswordCalendar = "calendar",  // CalDAV.
+	AppPasswordCalendar = "calendar",  // CalDAV and CardDAV.
 	AppPasswordBoth = "both",
 }
 

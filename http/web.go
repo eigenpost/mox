@@ -32,7 +32,9 @@ import (
 
 	"github.com/mjl-/mox/autotls"
 	"github.com/mjl-/mox/caldavsrv"
+	"github.com/mjl-/mox/carddavsrv"
 	"github.com/mjl-/mox/config"
+	"github.com/mjl-/mox/davauth"
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/identity"
 	"github.com/mjl-/mox/imapserver"
@@ -739,28 +741,37 @@ func portServes(name string, l config.Listener) map[int]*serve {
 		redirectToTrailingSlash(srv, accountHostMatch, "webapi", path)
 	}
 
-	// CalDAV is a protocol endpoint, like autoconfig: system handlers, so a
-	// WebHandler forwarding a whole domain (e.g. to another webmail) doesn't hide it
-	// from calendar apps.
-	caldavServe := func(https bool, ws config.WebService, defaultPort int) {
+	// CalDAV and CardDAV are protocol endpoints, like autoconfig: system handlers, so a
+	// WebHandler forwarding a whole domain (e.g. to another webmail) doesn't hide them
+	// from calendar and contact apps.
+	davServe := func(name string, newServer func(path string, forwarded bool) http.Handler, https bool, ws config.WebService, defaultPort int) {
 		port := config.Port(ws.Port, defaultPort)
 		path := "/dav/cal/"
+		if name == "carddav" {
+			path = "/dav/card/"
+		}
 		if ws.Path != "" {
 			path = ws.Path
 		}
-		kind := "caldav-http at " + path
+		kind := name + "-http at " + path
 		if https {
-			kind = "caldav-https at " + path
+			kind = name + "-https at " + path
 		}
 		srv := ensureServe(https, port, kind, false)
-		srv.SystemHandle("caldav", accountHostMatch, path, mox.SafeHeaders(caldavsrv.NewServer(path, ws.Forwarded)))
-		srv.SystemHandle("caldav-wellknown", accountHostMatch, "/.well-known/caldav", mox.SafeHeaders(caldavsrv.WellKnownHandler(path)))
+		srv.SystemHandle(name, accountHostMatch, path, mox.SafeHeaders(newServer(path, ws.Forwarded)))
+		srv.SystemHandle(name+"-wellknown", accountHostMatch, "/.well-known/"+name, mox.SafeHeaders(davauth.WellKnownHandler(path)))
 	}
 	if l.CalDAVHTTP.Enabled {
-		caldavServe(false, l.CalDAVHTTP, 80)
+		davServe("caldav", caldavsrv.NewServer, false, l.CalDAVHTTP, 80)
 	}
 	if l.CalDAVHTTPS.Enabled {
-		caldavServe(true, l.CalDAVHTTPS, 443)
+		davServe("caldav", caldavsrv.NewServer, true, l.CalDAVHTTPS, 443)
+	}
+	if l.CardDAVHTTP.Enabled {
+		davServe("carddav", carddavsrv.NewServer, false, l.CardDAVHTTP, 80)
+	}
+	if l.CardDAVHTTPS.Enabled {
+		davServe("carddav", carddavsrv.NewServer, true, l.CardDAVHTTPS, 443)
 	}
 
 	if l.WebmailHTTP.Enabled {

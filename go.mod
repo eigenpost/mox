@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
+	github.com/emersion/go-vcard v0.0.0-20241024213814-c9703dde27ff
 	github.com/emersion/go-webdav v0.0.0-00010101000000-000000000000
 	github.com/go-webauthn/webauthn v0.17.4
 	github.com/mjl-/adns v0.0.0-20250321173553-ab04b05bdfea

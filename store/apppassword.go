@@ -29,7 +29,7 @@ type AppPasswordScope string
 
 const (
 	AppPasswordMail     AppPasswordScope = "mail"     // IMAP, submission, ManageSieve.
-	AppPasswordCalendar AppPasswordScope = "calendar" // CalDAV.
+	AppPasswordCalendar AppPasswordScope = "calendar" // CalDAV and CardDAV.
 	AppPasswordBoth     AppPasswordScope = "both"
 )
 
@@ -156,9 +156,9 @@ func (s AppPasswordScope) text() string {
 	case AppPasswordMail:
 		return "mail"
 	case AppPasswordCalendar:
-		return "calendar"
+		return "calendar and contacts"
 	}
-	return "mail and calendar"
+	return "mail, calendar and contacts"
 }
 
 // AppPasswords lists an account's app passwords, oldest first.

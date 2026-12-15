@@ -8312,7 +8312,7 @@
 				{
 					"Name": "AppPasswordCalendar",
 					"Value": "calendar",
-					"Docs": "CalDAV."
+					"Docs": "CalDAV and CardDAV."
 				},
 				{
 					"Name": "AppPasswordBoth",
