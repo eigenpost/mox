@@ -511,7 +511,9 @@ func composeMail(rm renderedMail, name string, from, to smtp.Address, smtputf8 b
 		panic(x)
 	}()
 	xc.HeaderAddrs("From", []message.NameAddress{{DisplayName: name, Address: from}})
-	xc.HeaderAddrs("To", []message.NameAddress{{Address: to}})
+	if !to.IsZero() {
+		xc.HeaderAddrs("To", []message.NameAddress{{Address: to}})
+	}
 	xc.Subject(rm.Subject)
 	messageID = mox.MessageIDGen(smtputf8)
 	xc.Header("Message-ID", "<"+messageID+">")
