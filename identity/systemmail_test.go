@@ -162,6 +162,11 @@ func TestSystemMailEndpoint(t *testing.T) {
 	expectErr(t, post("/identity/system-mail", map[string]any{"kind": "reset", "to": "a@example.net", "values": map[string]string{"link": "javascript:alert(1)"}}), http.StatusBadRequest, "invalid_request", "link")
 	expectErr(t, post("/identity/system-mail", map[string]any{"kind": "nonsense", "preview": true}), http.StatusBadRequest, "invalid_request", "kind")
 	expectErr(t, post("/identity/system-mail", map[string]any{"kind": "test"}), http.StatusBadRequest, "invalid_address", "to")
+	// An icon only as an https URL, at most 300 characters.
+	for _, icon := range []string{"http://mail.example.org/brand/icon/a", "javascript:alert(1)", "https://mail.example.org/" + strings.Repeat("a", 300)} {
+		expectErr(t, post("/identity/system-mail", map[string]any{"kind": "test", "preview": true, "look": MailLook{Icon: icon}}), http.StatusBadRequest, "invalid_request", "look")
+		expectErr(t, post("/identity/system-mail/looks", map[string]any{"looks": map[string]MailLook{"example.org": {Icon: icon}}}), http.StatusBadRequest, "invalid_request", "look")
+	}
 
 	// A language removed reads as the brand's again.
 	expectStatus(t, post("/identity/system-mail/languages", map[string]any{"languages": map[string]string{"alice@example.org": ""}}), http.StatusNoContent)
