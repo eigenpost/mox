@@ -2646,10 +2646,7 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 		return fmt.Errorf("removing app passwords after password change: %v", err)
 	}
 	if changed {
-		Alert(log, a.Name, AlertMessage{
-			Subject: "Your password was changed",
-			What:    "The password of your account was changed. You were signed out everywhere and your app passwords were removed.",
-		})
+		Alert(log, a.Name, AlertMessage{Kind: "passwordChanged"})
 	}
 	return nil
 }

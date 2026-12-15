@@ -16,7 +16,6 @@ import (
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dkim"
-	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/queue"
@@ -189,62 +188,16 @@ func maskAddress(address string) string {
 	return string(r[0]) + "***@" + dom
 }
 
-// mailCode queues a message with the code to address, from noreply at the
-// server's host name like the alerts, signed with DKIM when the host name is one
-// of the configured domains. Plain text in English: accounts have no language.
+// mailCode queues a message with the code to address, as system mail about
+// accountAddress.
 func mailCode(ctx context.Context, log mlog.Log, accountAddress, address, code string) error {
-	from := smtp.NewAddress("noreply", mox.Conf.Static.HostnameDomain)
 	rcpt, err := smtp.ParseAddress(address)
 	if err != nil {
 		return fmt.Errorf("parsing recipient address: %v", err)
 	}
-	smtputf8 := rcpt.Localpart.IsInternational()
-	subject := "Your code: " + code
-	messageID := mox.MessageIDGen(smtputf8)
-
-	var b strings.Builder
-	b.WriteString("Your code for " + accountAddress + ":\n\n")
-	b.WriteString("    " + code + "\n\n")
-	b.WriteString("It works once, for 10 minutes.\n\n")
-	b.WriteString("If you did not ask for it, someone who knows your password is signing in: change your password.\n")
-	body := strings.ReplaceAll(b.String(), "\n", "\r\n")
-
-	var h strings.Builder
-	h.WriteString("From: \"Eigenpost\" <" + from.String() + ">\r\n")
-	h.WriteString("To: <" + rcpt.String() + ">\r\n")
-	h.WriteString("Subject: " + subject + "\r\n")
-	h.WriteString("Date: " + time.Now().Format(message.RFC5322Z) + "\r\n")
-	h.WriteString("Message-ID: <" + messageID + ">\r\n")
-	h.WriteString("MIME-Version: 1.0\r\n")
-	h.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-	h.WriteString("Content-Transfer-Encoding: 7bit\r\n")
-	h.WriteString("Auto-Submitted: auto-generated\r\n")
-	h.WriteString("\r\n")
-	msg := []byte(h.String() + body)
-
-	var prefix string
-	if dc, ok := mox.Conf.Domain(mox.Conf.Static.HostnameDomain); ok && len(dc.DKIM.Sign) > 0 {
-		prefix, err = dkimSign(ctx, log, from, dc.DKIM, smtputf8, msg)
-		if err != nil {
-			return err
-		}
-	}
-
-	f, err := store.CreateMessageTemp(log, "emailcode")
-	if err != nil {
-		return fmt.Errorf("creating temporary message file: %v", err)
-	}
-	defer store.CloseRemoveTempFile(log, f, "email code message")
-	if _, err := f.Write(msg); err != nil {
-		return fmt.Errorf("writing message: %v", err)
-	}
-	qm := queue.MakeMsg(from.Path(), rcpt.Path(), false, smtputf8, int64(len(prefix)+len(msg)), messageID, []byte(prefix), nil, time.Now(), subject)
 	// A code is useless after its lifetime: don't keep trying for days.
-	qm.MaxAttempts = 3
-	if err := queueAdd(ctx, log, mox.Conf.Static.Postmaster.Account, f, qm); err != nil {
-		return fmt.Errorf("queueing message: %v", err)
-	}
-	return nil
+	r := mailSend{kind: "verificationCode", to: rcpt, about: accountAddress, values: map[string]string{"code": code}, maxAttempts: 3}
+	return r.send(ctx, log)
 }
 
 func dkimSign(ctx context.Context, log mlog.Log, from smtp.Address, conf config.DKIM, smtputf8 bool, msg []byte) (string, error) {

@@ -1,0 +1,215 @@
+[
+  {
+    "name": "reset, English, default look",
+    "kind": "reset",
+    "language": "en",
+    "values": {
+      "link": "https://mail.example.com/reset-password#token=a1b2-c3"
+    },
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Reset your password",
+      "text": "Reset your password\n\nChoose a new password.\n\nOr open this link: https://mail.example.com/reset-password#token=a1b2-c3\n\nExpires in an hour.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eReset your password\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eChoose a new password.\u003c/p\u003e\n\n\u003cp style=\"margin:24px 0 0\"\u003e\u003ca class=\"m-button\" href=\"https://mail.example.com/reset-password#token=a1b2-c3\" style=\"display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:8px\"\u003eReset password\u003c/a\u003e\u003c/p\u003e\n\u003cp class=\"m-muted\" style=\"margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all\"\u003eOr open this link: \u003cspan dir=\"ltr\"\u003ehttps://mail.example.com/reset-password#token=a1b2-c3\u003c/span\u003e\u003c/p\u003e\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eExpires in an hour.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "confirm recovery, German, brand colours",
+    "kind": "confirmRecovery",
+    "language": "de",
+    "values": {
+      "link": "https://mail.example.org/confirm-recovery#token=x",
+      "mailbox": "alice@example.org"
+    },
+    "look": {
+      "name": "Example Co",
+      "buttonColour": "#00796d",
+      "buttonText": "#ffffff",
+      "radius": "0.375rem",
+      "cardRadius": "0.375rem",
+      "darkPage": "#030303",
+      "darkButton": "#00796d",
+      "darkButtonText": "#ffffff"
+    },
+    "want": {
+      "subject": "Wiederherstellungsadresse bestätigen",
+      "text": "Wiederherstellungsadresse bestätigen\n\nMit dieser Adresse können Sie alice@example.org wiederherstellen.\n\nOder öffnen Sie diesen Link: https://mail.example.org/confirm-recovery#token=x\n\nLäuft in einem Tag ab.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"de\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#030303!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#00796d!important;color:#ffffff!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eExample Co\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:0.375rem;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eWiederherstellungsadresse bestätigen\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eMit dieser Adresse können Sie alice@example.org wiederherstellen.\u003c/p\u003e\n\n\u003cp style=\"margin:24px 0 0\"\u003e\u003ca class=\"m-button\" href=\"https://mail.example.org/confirm-recovery#token=x\" style=\"display:inline-block;background:#00796d;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:0.375rem\"\u003eAdresse bestätigen\u003c/a\u003e\u003c/p\u003e\n\u003cp class=\"m-muted\" style=\"margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all\"\u003eOder öffnen Sie diesen Link: \u003cspan dir=\"ltr\"\u003ehttps://mail.example.org/confirm-recovery#token=x\u003c/span\u003e\u003c/p\u003e\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eLäuft in einem Tag ab.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "invitation, Arabic, right to left",
+    "kind": "invitation",
+    "language": "ar",
+    "values": {
+      "link": "https://mail.example.org/invite#token=abc-_1",
+      "mailbox": "info@example.org"
+    },
+    "look": {
+      "name": "Example"
+    },
+    "want": {
+      "subject": "صندوق بريدك جاهز",
+      "text": "صندوق بريدك جاهز\n\ninfo@example.org جاهز. اختر كلمة مرور للبدء.\n\nأو افتح هذا الرابط: https://mail.example.org/invite#token=abc-_1\n\nتنتهي الصلاحية بعد 7 أيام.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"ar\" dir=\"rtl\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"rtl\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"rtl\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eExample\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eصندوق بريدك جاهز\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003einfo@example.org جاهز. اختر كلمة مرور للبدء.\u003c/p\u003e\n\n\u003cp style=\"margin:24px 0 0\"\u003e\u003ca class=\"m-button\" href=\"https://mail.example.org/invite#token=abc-_1\" style=\"display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:8px\"\u003eإعداد صندوق البريد\u003c/a\u003e\u003c/p\u003e\n\u003cp class=\"m-muted\" style=\"margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all\"\u003eأو افتح هذا الرابط: \u003cspan dir=\"ltr\"\u003ehttps://mail.example.org/invite#token=abc-_1\u003c/span\u003e\u003c/p\u003e\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eتنتهي الصلاحية بعد 7 أيام.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "invitation accepted, French",
+    "kind": "invitationAccepted",
+    "language": "fr",
+    "values": {
+      "mailbox": "bob@example.org"
+    },
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Invitation acceptée",
+      "text": "Invitation acceptée\n\nbob@example.org a accepté votre invitation et est prête à l’emploi.\n\nVous avez envoyé cette invitation.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"fr\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eInvitation acceptée\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003ebob@example.org a accepté votre invitation et est prête à l’emploi.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eVous avez envoyé cette invitation.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "set password, Japanese, text is escaped",
+    "kind": "setPassword",
+    "language": "ja",
+    "values": {
+      "address": "\u003cb\u003eo'neil\u003c/b\u003e@example.org",
+      "link": "https://mail.example.org/set-password#token=a\u0026b"
+    },
+    "look": {
+      "name": "Mail \u0026 Co"
+    },
+    "want": {
+      "subject": "\u003cb\u003eo'neil\u003c/b\u003e@example.orgのパスワードを設定",
+      "text": "\u003cb\u003eo'neil\u003c/b\u003e@example.orgのパスワードを設定\n\n\u003cb\u003eo'neil\u003c/b\u003e@example.orgのパスワードを設定するためのリンクが管理者から送信されました。\n\nまたは、次のリンクを開いてください: https://mail.example.org/set-password#token=a\u0026b\n\n3日で期限切れになります。\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"ja\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail \u0026amp; Co\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003e\u0026lt;b\u0026gt;o\u0026#39;neil\u0026lt;/b\u0026gt;@example.orgのパスワードを設定\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003e\u0026lt;b\u0026gt;o\u0026#39;neil\u0026lt;/b\u0026gt;@example.orgのパスワードを設定するためのリンクが管理者から送信されました。\u003c/p\u003e\n\n\u003cp style=\"margin:24px 0 0\"\u003e\u003ca class=\"m-button\" href=\"https://mail.example.org/set-password#token=a\u0026amp;b\" style=\"display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:8px\"\u003eパスワードを設定\u003c/a\u003e\u003c/p\u003e\n\u003cp class=\"m-muted\" style=\"margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all\"\u003eまたは、次のリンクを開いてください: \u003cspan dir=\"ltr\"\u003ehttps://mail.example.org/set-password#token=a\u0026amp;b\u003c/span\u003e\u003c/p\u003e\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003e3日で期限切れになります。\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "test, Italian",
+    "kind": "test",
+    "language": "it",
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Messaggio di prova",
+      "text": "Messaggio di prova\n\nIl mittente funziona: questo messaggio ti è arrivato.\n\nHai inviato questa prova dall'app di amministrazione.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"it\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eMessaggio di prova\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eIl mittente funziona: questo messaggio ti è arrivato.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eHai inviato questa prova dall\u0026#39;app di amministrazione.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "verification code, Simplified Chinese",
+    "kind": "verificationCode",
+    "language": "zh-Hans",
+    "values": {
+      "code": "588954"
+    },
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "您的验证码",
+      "text": "您的验证码\n\n输入此验证码以继续。\n\n您的验证码是 588954\n\n10 分钟后过期。\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"zh-Hans\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003e您的验证码\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003e输入此验证码以继续。\u003c/p\u003e\n\u003cp class=\"m-code\" dir=\"ltr\" style=\"margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:8px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px\"\u003e588954\u003c/p\u003e\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003e10 分钟后过期。\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "reset notice, Spanish",
+    "kind": "resetNotice",
+    "language": "es",
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Se restableció tu contraseña",
+      "text": "Se restableció tu contraseña\n\nTu contraseña se acaba de restablecer.\n\n¿No fuiste tú? Contacta con tu proveedor.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"es\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eSe restableció tu contraseña\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eTu contraseña se acaba de restablecer.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003e¿No fuiste tú? Contacta con tu proveedor.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "password changed, Korean",
+    "kind": "passwordChanged",
+    "language": "ko",
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "비밀번호가 변경되었습니다",
+      "text": "비밀번호가 변경되었습니다\n\n비밀번호가 방금 변경되었습니다.\n\n본인이 아닌가요? 제공업체에 문의하세요.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"ko\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003e비밀번호가 변경되었습니다\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003e비밀번호가 방금 변경되었습니다.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003e본인이 아닌가요? 제공업체에 문의하세요.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "recovery address changed, Brazilian Portuguese",
+    "kind": "recoveryAddressChanged",
+    "language": "pt-BR",
+    "values": {
+      "address": "a***@example.net"
+    },
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Seu endereço de recuperação foi alterado",
+      "text": "Seu endereço de recuperação foi alterado\n\nSeu endereço de recuperação acabou de ser alterado para a***@example.net.\n\nNão foi você? Fale com seu provedor.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"pt-BR\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eSeu endereço de recuperação foi alterado\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eSeu endereço de recuperação acabou de ser alterado para a***@example.net.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eNão foi você? Fale com seu provedor.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "two-factor on, Turkish",
+    "kind": "twoFactorOn",
+    "language": "tr",
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "İki adımlı doğrulama açıldı",
+      "text": "İki adımlı doğrulama açıldı\n\nİki adımlı doğrulama artık açık.\n\nSiz yapmadıysanız sağlayıcınızla iletişime geçin.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"tr\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eİki adımlı doğrulama açıldı\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eİki adımlı doğrulama artık açık.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eSiz yapmadıysanız sağlayıcınızla iletişime geçin.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "two-factor off, Polish",
+    "kind": "twoFactorOff",
+    "language": "pl",
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Uwierzytelnianie dwuskładnikowe wyłączone",
+      "text": "Uwierzytelnianie dwuskładnikowe wyłączone\n\nUwierzytelnianie dwuskładnikowe jest teraz wyłączone.\n\nTo nie Ty? Skontaktuj się z dostawcą.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"pl\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eUwierzytelnianie dwuskładnikowe wyłączone\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eUwierzytelnianie dwuskładnikowe jest teraz wyłączone.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eTo nie Ty? Skontaktuj się z dostawcą.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "recovery codes created, Russian",
+    "kind": "recoveryCodesCreated",
+    "language": "ru",
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Созданы новые резервные коды",
+      "text": "Созданы новые резервные коды\n\nТолько что созданы новые резервные коды. Старые больше не действуют.\n\nЭто были не вы? Обратитесь к своему провайдеру.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"ru\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eСозданы новые резервные коды\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eТолько что созданы новые резервные коды. Старые больше не действуют.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eЭто были не вы? Обратитесь к своему провайдеру.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  },
+  {
+    "name": "unshipped language reads as English",
+    "kind": "test",
+    "language": "xx",
+    "look": {
+      "name": "Mail"
+    },
+    "want": {
+      "subject": "Test message",
+      "text": "Test message\n\nYour sender works: this message reached you.\n\nYou sent this test from the admin app.\n",
+      "html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\" dir=\"ltr\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\"\u003e\u003cmeta name=\"color-scheme\" content=\"light dark\"\u003e\u003cmeta name=\"supported-color-schemes\" content=\"light dark\"\u003e\n\u003cstyle\u003e\n:root{color-scheme:light dark;supported-color-schemes:light dark}\n@media (prefers-color-scheme:dark){\n.m-page{background:#09090b!important}\n.m-card{background:#18181b!important;border-color:#27272a!important}\n.m-text{color:#fafafa!important}\n.m-lead{color:#d4d4d8!important}\n.m-muted{color:#a1a1aa!important}\n.m-code{background:#27272a!important;color:#fafafa!important}\n.m-button{background:#fafafa!important;color:#18181b!important}\n}\n\u003c/style\u003e\u003c/head\u003e\n\u003cbody class=\"m-page\" style=\"margin:0;padding:0;background:#f4f4f5\"\u003e\n\u003ctable role=\"presentation\" class=\"m-page\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f4f5\"\u003e\u003ctr\u003e\u003ctd align=\"center\" style=\"padding:32px 16px\"\u003e\n\u003ctable role=\"presentation\" dir=\"ltr\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b\"\u003e\n\u003ctr\u003e\u003ctd class=\"m-text\" style=\"text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b\"\u003eMail\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-card\" style=\"text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px\"\u003e\n\u003ch1 class=\"m-text\" style=\"margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b\"\u003eTest message\u003c/h1\u003e\n\u003cp class=\"m-lead\" style=\"margin:0;font-size:15px;line-height:24px;color:#3f3f46\"\u003eYour sender works: this message reached you.\u003c/p\u003e\n\n\n\u003c/td\u003e\u003c/tr\u003e\n\u003ctr\u003e\u003ctd class=\"m-muted\" style=\"text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a\"\u003eYou sent this test from the admin app.\u003c/td\u003e\u003c/tr\u003e\n\u003c/table\u003e\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c/body\u003e\u003c/html\u003e\n"
+    }
+  }
+]

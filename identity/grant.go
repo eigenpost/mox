@@ -250,21 +250,13 @@ func (h handler) signedIn(log mlog.Log, w http.ResponseWriter, r *http.Request, 
 		log.Errorx("recording device", err)
 	} else if isNew {
 		store.Alert(log, accName, store.AlertMessage{
-			Subject: "New sign-in to your account",
-			What:    fmt.Sprintf("Your account was signed in to from a device not seen in the last 90 days, through %s.", clientDisplayName(clientID)),
+			Kind:    "newSignIn",
 			Address: a.la.RemoteIP,
 			Device:  a.la.UserAgent,
 		})
 	}
 
 	writeJSON(log, w, http.StatusOK, tokenResponse{access, "Bearer", int(AccessTokenLifetime / time.Second), refresh, s.SessionID, accName, email, setup})
-}
-
-func clientDisplayName(clientID string) string {
-	if name, ok := clientName(clientID); ok {
-		return name
-	}
-	return clientID
 }
 
 // setupRequired returns whether an account must set up a second factor before

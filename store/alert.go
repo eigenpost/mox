@@ -8,20 +8,17 @@ import (
 	"time"
 
 	"github.com/mjl-/mox/config"
-	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
-	"github.com/mjl-/mox/smtp"
 )
 
 // AlertMessage is a security notice for the person of an account: what
-// happened, when, from which address and device.
+// happened, and from which address and device.
 type AlertMessage struct {
-	Subject string
-	What    string
-	When    time.Time // Now if zero.
-	Address string    // Client address, if known.
-	Device  string    // User agent or app name, if known.
+	Kind    string            // Kind of system mail, such as "passwordChanged".
+	Values  map[string]string // What the kind names, such as a factor's "name".
+	Address string            // Client address, if known.
+	Device  string            // User agent or app name, if known.
 }
 
 // AccountAddress returns an address of the account to name it by, preferring an
@@ -51,61 +48,25 @@ func AccountAddress(conf config.Account) string {
 	return ""
 }
 
-// Alert delivers a security notice into the Inbox of the account, from noreply at
-// the server's host name, without going through SMTP. Only with the identity
-// service configured: it is where the events come from. Failures are logged, the
-// event itself has already happened.
-//
-// The text is English: accounts have no language setting.
+// AlertSend makes and sends an alert as system mail, in the person's language and
+// brand. Set by the identity service, where system mail is made.
+var AlertSend func(log mlog.Log, accountName string, a AlertMessage) error
+
+// Alert tells the person of an account about a security event. Only with the
+// identity service configured: it is where the events come from. Failures are
+// logged, the event itself has already happened.
 func Alert(log mlog.Log, accountName string, a AlertMessage) {
-	if mox.Conf.Static.Identity == nil {
+	if mox.Conf.Static.Identity == nil || AlertSend == nil {
 		return
 	}
-	if err := alert(log, accountName, a); err != nil {
-		log.Errorx("delivering security alert", err, slog.String("account", accountName), slog.String("subject", a.Subject))
+	if err := AlertSend(log, accountName, a); err != nil {
+		log.Errorx("sending security alert", err, slog.String("account", accountName), slog.String("kind", a.Kind))
 	}
 }
 
-func alert(log mlog.Log, accountName string, a AlertMessage) error {
-	conf, ok := mox.Conf.Account(accountName)
-	if !ok {
-		return fmt.Errorf("unknown account")
-	}
-	if a.When.IsZero() {
-		a.When = time.Now()
-	}
-	// From an address nobody replies to, on the server's own host name, so it never
-	// is a person's address on one of the server's domains.
-	from := smtp.NewAddress("noreply", mox.Conf.Static.HostnameDomain).String()
-	to := AccountAddress(conf)
-
-	var b strings.Builder
-	b.WriteString(a.What + "\n\n")
-	b.WriteString("When: " + a.When.UTC().Format("Mon, 2 Jan 2006 15:04:05 MST") + "\n")
-	if a.Address != "" {
-		b.WriteString("Address: " + a.Address + "\n")
-	}
-	if a.Device != "" {
-		b.WriteString("Device: " + a.Device + "\n")
-	}
-	b.WriteString("\nIf this was not you, change your password and check your second factors and app passwords, or ask your administrator for help.\n")
-	body := strings.ReplaceAll(b.String(), "\n", "\r\n")
-
-	var h strings.Builder
-	h.WriteString("From: \"Eigenpost\" <" + from + ">\r\n")
-	if to != "" {
-		h.WriteString("To: <" + to + ">\r\n")
-	}
-	h.WriteString("Subject: " + a.Subject + "\r\n")
-	h.WriteString("Date: " + a.When.Format(message.RFC5322Z) + "\r\n")
-	h.WriteString("Message-ID: <" + mox.MessageIDGen(false) + ">\r\n")
-	h.WriteString("MIME-Version: 1.0\r\n")
-	h.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-	h.WriteString("Content-Transfer-Encoding: 8bit\r\n")
-	h.WriteString("Auto-Submitted: auto-generated\r\n")
-	h.WriteString("\r\n")
-	msg := h.String() + body
-
+// DeliverAlert delivers msg, a whole message, into the Inbox of the account,
+// without going through SMTP.
+func DeliverAlert(log mlog.Log, accountName string, msg []byte) error {
 	acc, err := OpenAccount(log, accountName, false)
 	if err != nil {
 		return fmt.Errorf("opening account: %v", err)
@@ -120,7 +81,7 @@ func alert(log mlog.Log, accountName string, a AlertMessage) error {
 		return fmt.Errorf("creating temporary message file: %v", err)
 	}
 	defer CloseRemoveTempFile(log, f, "alert message")
-	n, err := f.WriteString(msg)
+	n, err := f.Write(msg)
 	if err != nil {
 		return fmt.Errorf("writing message: %v", err)
 	}
@@ -135,6 +96,5 @@ func alert(log mlog.Log, accountName string, a AlertMessage) error {
 	if err != nil {
 		return fmt.Errorf("delivering: %v", err)
 	}
-	log.Info("security alert delivered", slog.String("account", accountName), slog.String("subject", a.Subject))
 	return nil
 }
