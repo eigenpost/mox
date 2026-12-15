@@ -127,7 +127,7 @@ func TestSignCMS(t *testing.T) {
 }
 
 // publicListener gives the test configuration a public listener as a real install
-// has: IMAPS, submissions and CalDAV over HTTPS, with cert for TLS (nil for none).
+// has: IMAPS, submissions, CalDAV and CardDAV over HTTPS, with cert for TLS (nil for none).
 func publicListener(t *testing.T, cert *tls.Certificate, caldav bool) {
 	t.Helper()
 	listeners := mox.Conf.Static.Listeners
@@ -136,6 +136,7 @@ func publicListener(t *testing.T, cert *tls.Certificate, caldav bool) {
 	l.IMAPS.Enabled = true
 	l.Submissions.Enabled = true
 	l.CalDAVHTTPS.Enabled = caldav
+	l.CardDAVHTTPS.Enabled = caldav
 	l.TLS = &config.TLS{Config: &tls.Config{}}
 	if cert != nil {
 		l.TLS.Config.Certificates = []tls.Certificate{*cert}
@@ -195,6 +196,9 @@ func TestBuildProfile(t *testing.T) {
 		"<key>EmailAccountName</key>\n<string>Alice &lt;A&amp;B&gt;</string>",
 		"<key>CalDAVPrincipalURL</key>\n<string>/dav/cal/alice/</string>",
 		"<key>CalDAVPassword</key>\n<string>epap_secret</string>",
+		"<key>CardDAVPrincipalURL</key>\n<string>/dav/card/alice/</string>",
+		"<key>CardDAVPassword</key>\n<string>epap_secret</string>",
+		"<key>PayloadType</key>\n<string>com.apple.carddav.account</string>",
 		"<key>PayloadIdentifier</key>\n<string>org.example.eigenpost.device.7</string>",
 	} {
 		if !strings.Contains(s, want) {

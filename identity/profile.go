@@ -47,10 +47,12 @@ type deviceProfile struct {
 
 // profileServers are the public servers a device reaches for the domain.
 type profileServers struct {
-	Mail      admin.ClientConfig
-	CalDAV    *url.URL // Nil without CalDAV over HTTPS.
-	Principal string   // Path of the account's principal.
-	Host      dns.Domain
+	Mail             admin.ClientConfig
+	CalDAV           *url.URL // Nil without CalDAV over HTTPS.
+	Principal        string   // Path of the account's CalDAV principal.
+	CardDAV          *url.URL // Nil without CardDAV over HTTPS.
+	CardDAVPrincipal string
+	Host             dns.Domain
 }
 
 // servers finds where devices reach the account's domain: the client settings
@@ -69,24 +71,30 @@ func servers(addr smtp.Address, accountName string) (profileServers, error) {
 	if _, ok := mox.Conf.Static.Listeners["public"]; ok {
 		names = append([]string{"public"}, names...)
 	}
-	for _, name := range names {
-		l := mox.Conf.Static.Listeners[name]
-		if !l.CalDAVHTTPS.Enabled {
+	s.CalDAV, s.Principal = davServer(names, s.Host, accountName, "/dav/cal/", func(l config.Listener) config.WebService { return l.CalDAVHTTPS })
+	s.CardDAV, s.CardDAVPrincipal = davServer(names, s.Host, accountName, "/dav/card/", func(l config.Listener) config.WebService { return l.CardDAVHTTPS })
+	return s, nil
+}
+
+// davServer gives the first of the listeners, in order, that serves a DAV service over
+// HTTPS: its URL on host, and the account's principal path there. Nil when none does.
+func davServer(listeners []string, host dns.Domain, accountName, defPath string, service func(config.Listener) config.WebService) (*url.URL, string) {
+	for _, name := range listeners {
+		ws := service(mox.Conf.Static.Listeners[name])
+		if !ws.Enabled {
 			continue
 		}
-		path := l.CalDAVHTTPS.Path
+		path := ws.Path
 		if path == "" {
-			path = "/dav/cal/"
+			path = defPath
 		}
-		u := &url.URL{Scheme: "https", Host: s.Host.ASCII, Path: path}
-		if port := config.Port(l.CalDAVHTTPS.Port, 443); port != 443 {
+		u := &url.URL{Scheme: "https", Host: host.ASCII, Path: path}
+		if port := config.Port(ws.Port, 443); port != 443 {
 			u.Host += ":" + strconv.Itoa(port)
 		}
-		s.CalDAV = u
-		s.Principal = path + url.PathEscape(accountName) + "/"
-		break
+		return u, path + url.PathEscape(accountName) + "/"
 	}
-	return s, nil
+	return nil, ""
 }
 
 // signingCert returns the certificate chain and key a public listener serves for
@@ -250,6 +258,27 @@ func buildProfile(p deviceProfile, s profileServers, accountName string) ([]byte
 			{"PayloadIdentifier", identifier + ".calendar"},
 			{"PayloadType", "com.apple.caldav.account"},
 			{"PayloadUUID", profileUUID(accountName, p.ID, "calendar")},
+			{"PayloadVersion", 1},
+		})
+	}
+	// Contacts go with the calendar: the same app password scope opens both.
+	if p.Calendar && s.CardDAV != nil {
+		port := 443
+		if ps := s.CardDAV.Port(); ps != "" {
+			port, _ = strconv.Atoi(ps)
+		}
+		payloads = append(payloads, plistDict{
+			{"CardDAVAccountDescription", description},
+			{"CardDAVHostName", s.CardDAV.Hostname()},
+			{"CardDAVPassword", p.Password},
+			{"CardDAVPort", port},
+			{"CardDAVPrincipalURL", s.CardDAVPrincipal},
+			{"CardDAVUseSSL", true},
+			{"CardDAVUsername", p.Address},
+			{"PayloadDisplayName", "Contacts"},
+			{"PayloadIdentifier", identifier + ".contacts"},
+			{"PayloadType", "com.apple.carddav.account"},
+			{"PayloadUUID", profileUUID(accountName, p.ID, "contacts")},
 			{"PayloadVersion", 1},
 		})
 	}
