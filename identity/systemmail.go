@@ -138,7 +138,10 @@ func MailKinds() []string {
 // MailLook is how a brand changes system mail. An empty field keeps the default.
 // Language is the brand's language, for people who chose none.
 type MailLook struct {
-	Name           string `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Icon is the absolute https URL of the brand's square PNG app icon, shown
+	// before the name. Linked, never attached: with images blocked the name stays.
+	Icon           string `json:"icon,omitempty"`
 	Language       string `json:"language,omitempty"`
 	ButtonColour   string `json:"buttonColour,omitempty"`
 	ButtonText     string `json:"buttonText,omitempty"`
@@ -162,11 +165,17 @@ func (l MailLook) fields() []*string {
 	return []*string{&l.Name, &l.Language, &l.ButtonColour, &l.ButtonText, &l.Radius, &l.CardRadius, &l.LightPage, &l.LightCard, &l.LightBorder, &l.DarkPage, &l.DarkCard, &l.DarkBorder, &l.DarkText, &l.DarkLead, &l.DarkMuted, &l.DarkCode, &l.DarkButton, &l.DarkButtonText}
 }
 
-// valid checks the lengths only: the template escapes every value for where it
-// goes, and refuses a colour that isn't one.
+// valid checks the lengths, and that an icon is an https URL: the template
+// escapes every value for where it goes, and refuses a colour that isn't one.
 func (l MailLook) valid() bool {
 	for _, f := range l.fields() {
 		if len(*f) > 100 {
+			return false
+		}
+	}
+	if l.Icon != "" {
+		u, err := url.Parse(l.Icon)
+		if err != nil || u.Scheme != "https" || u.Host == "" || len(l.Icon) > 300 {
 			return false
 		}
 	}
@@ -259,7 +268,7 @@ var mailLayout = template.Must(template.New("mail").Parse(`<!doctype html>
 <body class="m-page" style="margin:0;padding:0;background:{{.LightPage}}">
 <table role="presentation" class="m-page" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="background:{{.LightPage}}"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
-<tr><td class="m-text" style="text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{.Brand}}</td></tr>
+<tr><td class="m-text" style="text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{if .Icon}}<img src="{{.Icon}}" width="24" height="24" alt="" style="display:inline-block;vertical-align:middle;border:0;border-radius:6px">&#160;&#160;<span style="vertical-align:middle">{{.Brand}}</span>{{else}}{{.Brand}}{{end}}</td></tr>
 <tr><td class="m-card" style="text-align:start;background:{{.LightCard}};border:1px solid {{.LightBorder}};border-radius:{{.CardRadius}};padding:32px">
 <h1 class="m-text" style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b">{{.Subject}}</h1>
 <p class="m-lead" style="margin:0;font-size:15px;line-height:24px;color:#3f3f46">{{.Lead}}</p>{{if .Details}}<p class="m-muted" style="margin:12px 0 0;font-size:13px;line-height:20px;color:#71717a">{{range $i, $d := .Details}}{{if $i}}<br>{{end}}<span dir="auto">{{$d}}</span>{{end}}</p>{{end}}
@@ -686,14 +695,22 @@ func (h handler) mailLooks(log mlog.Log, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req mailLooksJSON
-	if !readJSON(w, r, 4<<20, &req) || !req.Default.valid() || len(req.From) > 254 {
+	if !readJSON(w, r, 4<<20, &req) || len(req.From) > 254 {
 		writeError(log, w, http.StatusBadRequest, "invalid_request", "")
+		return
+	}
+	if !req.Default.valid() {
+		writeError(log, w, http.StatusBadRequest, "invalid_request", "look")
 		return
 	}
 	looks := map[string]MailLook{}
 	for k, l := range req.Looks {
-		if !l.valid() || len(k) > 254 {
+		if len(k) > 254 {
 			writeError(log, w, http.StatusBadRequest, "invalid_request", "")
+			return
+		}
+		if !l.valid() {
+			writeError(log, w, http.StatusBadRequest, "invalid_request", "look")
 			return
 		}
 		looks[strings.ToLower(k)] = l
