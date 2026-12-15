@@ -28,8 +28,8 @@ const ClientSecretPrefix = "epcs_"
 // Path is where the endpoints are served, on the listeners with the admin pages.
 const Path = "/identity/"
 
-// Handler returns the handler for the token, revoke, keys, app password and
-// scheduled message endpoints, below Path. With forwarded, the peer's address is
+// Handler returns the handler for the token, revoke, keys, app password,
+// scheduled message and system mail endpoints, below Path. With forwarded, the peer's address is
 // taken from X-Forwarded-For, like for the admin pages.
 func Handler(forwarded bool) http.Handler {
 	return handler{forwarded}
@@ -90,6 +90,20 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.scheduled(log, w, r, strings.TrimPrefix(r.URL.Path, Path+"scheduled/"))
+	case "system-mail", "system-mail/looks", "system-mail/languages":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "405 - method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		switch strings.TrimPrefix(r.URL.Path, Path) {
+		case "system-mail":
+			h.systemMail(log, w, r)
+		case "system-mail/looks":
+			h.mailLooks(log, w, r)
+		default:
+			h.mailLanguages(log, w, r)
+		}
 	case "keys":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")

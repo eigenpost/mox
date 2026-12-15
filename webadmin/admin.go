@@ -2168,7 +2168,7 @@ func (Admin) AppPasswordAdd(ctx context.Context, accountName, name, scope string
 	}
 	xcheckf(ctx, err, "adding app password")
 	log.Info("app password added by administrator", slog.String("account", accountName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)), slog.Int64("id", ap.ID))
-	store.AppPasswordCreatedAlert(log, accountName, ap, true, "", "")
+	store.AppPasswordCreatedAlert(log, accountName, ap, "", "")
 	return AppPasswordAdded{ap.ID, value}
 }
 

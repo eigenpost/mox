@@ -386,9 +386,10 @@ func xbackupctl(ctx context.Context, xctl *ctl) {
 	backupDB(tlsrptdb.ResultDB, "tlsrptresult.db")
 	backupFile("receivedid.key")
 
-	// Signing keys of the identity service, and the key sealing authenticator app
-	// secrets, only present when it is configured.
-	for _, name := range []string{identity.KeyFile, identity.FactorKeyFile} {
+	// Signing keys of the identity service, the key sealing authenticator app
+	// secrets, and the looks and languages of system mail, only present when it is
+	// configured.
+	for _, name := range []string{identity.KeyFile, identity.FactorKeyFile, identity.MailFile} {
 		if _, err := os.Stat(filepath.Join(srcDataDir, name)); err == nil {
 			backupFile(name)
 		} else if !os.IsNotExist(err) {
@@ -681,7 +682,7 @@ func xbackupctl(ctx context.Context, xctl *ctl) {
 		}
 
 		switch p {
-		case "auth.db", "dmarcrpt.db", "dmarceval.db", "mtasts.db", "tlsrpt.db", "tlsrptresult.db", "receivedid.key", identity.KeyFile, identity.FactorKeyFile, "ctl":
+		case "auth.db", "dmarcrpt.db", "dmarceval.db", "mtasts.db", "tlsrpt.db", "tlsrptresult.db", "receivedid.key", identity.KeyFile, identity.FactorKeyFile, identity.MailFile, "ctl":
 			// Already handled.
 			return nil
 		case "lastknownversion": // Optional file, not yet handled.

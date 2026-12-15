@@ -95,6 +95,10 @@ func Init(ctx context.Context) error {
 	if err := initFactorKey(); err != nil {
 		return err
 	}
+	// Read again at first use, from this data directory.
+	mailConf.Lock()
+	mailConf.loaded = false
+	mailConf.Unlock()
 
 	keys.Lock()
 	defer keys.Unlock()

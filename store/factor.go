@@ -458,10 +458,7 @@ func FactorsReset(ctx context.Context, log mlog.Log, accountName string) error {
 		return fmt.Errorf("removing app passwords: %v", err)
 	}
 	log.Info("second factors reset by administrator", slog.String("account", accountName))
-	Alert(log, accountName, AlertMessage{
-		Subject: "Your second factors were reset",
-		What:    "An administrator removed your authenticator apps, passkeys and recovery codes, signed you out everywhere and removed your app passwords.",
-	})
+	Alert(log, accountName, AlertMessage{Kind: "factorsReset"})
 	return nil
 }
 

@@ -16,7 +16,8 @@ import (
 	"github.com/mjl-/mox/store"
 )
 
-// mailbox catches the codes the identity service mails, instead of queueing them.
+// mailbox catches the mail the identity service queues, codes and alerts, instead
+// of queueing it.
 type mailbox struct {
 	t    *testing.T
 	sent []sentCode
@@ -24,10 +25,10 @@ type mailbox struct {
 }
 
 type sentCode struct {
-	to, code, msg string
+	to, code, msg string // code is "" for an alert.
 }
 
-var codeRe = regexp.MustCompile(`\n {4}([0-9]{6})\r\n`)
+var codeRe = regexp.MustCompile(`\nYour code is ([0-9]{6})\r\n`)
 
 func catchCodes(t *testing.T) *mailbox {
 	mb := &mailbox{t: t}
@@ -41,11 +42,14 @@ func catchCodes(t *testing.T) *mailbox {
 		}
 		buf, err := io.ReadAll(io.NewSectionReader(msgFile, 0, 1<<20))
 		tcheck(t, err, "read message")
-		m := codeRe.FindStringSubmatch(string(buf))
-		if m == nil || len(qml) != 1 {
-			t.Fatalf("no code in message %q", buf)
+		if len(qml) != 1 {
+			t.Fatalf("%d recipients", len(qml))
 		}
-		mb.sent = append(mb.sent, sentCode{qml[0].Recipient().String(), m[1], string(buf)})
+		code := ""
+		if m := codeRe.FindStringSubmatch(string(buf)); m != nil {
+			code = m[1]
+		}
+		mb.sent = append(mb.sent, sentCode{qml[0].Recipient().String(), code, string(buf)})
 		return nil
 	}
 	t.Cleanup(func() { queueAdd = queue.Add })
@@ -54,10 +58,13 @@ func catchCodes(t *testing.T) *mailbox {
 
 func (mb *mailbox) last() sentCode {
 	mb.t.Helper()
-	if len(mb.sent) == 0 {
-		mb.t.Fatalf("no code sent")
+	for i := len(mb.sent) - 1; i >= 0; i-- {
+		if mb.sent[i].code != "" {
+			return mb.sent[i]
+		}
 	}
-	return mb.sent[len(mb.sent)-1]
+	mb.t.Fatalf("no code sent")
+	return sentCode{}
 }
 
 // wrongCode returns a code that isn't code.
@@ -99,7 +106,7 @@ func TestEmailFactor(t *testing.T) {
 	expectStatus(t, r, http.StatusOK)
 	enroll := r.str("enroll_token")
 	sc := mb.last()
-	if sc.to != "alice@example.net" || !strings.Contains(sc.msg, "Your code for alice@example.org:") || !strings.Contains(sc.msg, "From: \"Eigenpost\" <noreply@") {
+	if sc.to != "alice@example.net" || !strings.Contains(sc.msg, "Subject: Your verification code\r\n") || !strings.Contains(sc.msg, "From: \"Mail\" <noreply@") {
 		t.Fatalf("message to %s: %q", sc.to, sc.msg)
 	}
 	expectErr(t, post("/identity/factors/email/finish", "enroll_token", enroll, "code", wrongCode(sc.code)), http.StatusBadRequest, "invalid_code", "")
@@ -108,7 +115,10 @@ func TestEmailFactor(t *testing.T) {
 	if r.str("type") != "email" || r.str("name") != "a***@example.net" || r.body["recovery_codes"] != nil {
 		t.Fatalf("finish %v", r.body)
 	}
-	expectAlert(t, "alice", "Second factor added")
+	// With an email factor, alerts go to it: someone in the mailbox could delete them there.
+	if a := mb.sent[len(mb.sent)-1]; a.to != "alice@example.net" || a.code != "" || !strings.Contains(a.msg, "Subject: Second factor added\r\n") {
+		t.Fatalf("alert to %s: %q", a.to, a.msg)
+	}
 	// The code worked once.
 	expectErr(t, post("/identity/factors/email/finish", "enroll_token", enroll, "code", sc.code), http.StatusBadRequest, "invalid_request", "")
 

@@ -141,24 +141,9 @@ func AppPasswordCreate(ctx context.Context, accountName, name string, scope AppP
 }
 
 // AppPasswordCreatedAlert tells the person of an account about a new app
-// password in their Inbox, made by them or, with byAdmin, by an administrator.
-func AppPasswordCreatedAlert(log mlog.Log, accountName string, ap AppPasswordInfo, byAdmin bool, address, device string) {
-	what := fmt.Sprintf("An app password named %q was created for %s.", ap.Name, ap.Scope.text())
-	if byAdmin {
-		what = fmt.Sprintf("An administrator created an app password named %q for %s.", ap.Name, ap.Scope.text())
-	}
-	Alert(log, accountName, AlertMessage{Subject: "New app password", What: what, Address: address, Device: device})
-}
-
-// text names what an app password is for, in an alert.
-func (s AppPasswordScope) text() string {
-	switch s {
-	case AppPasswordMail:
-		return "mail"
-	case AppPasswordCalendar:
-		return "calendar and contacts"
-	}
-	return "mail, calendar and contacts"
+// password, made by them or by an administrator.
+func AppPasswordCreatedAlert(log mlog.Log, accountName string, ap AppPasswordInfo, address, device string) {
+	Alert(log, accountName, AlertMessage{Kind: "appPasswordCreated", Values: map[string]string{"name": ap.Name}, Address: address, Device: device})
 }
 
 // AppPasswords lists an account's app passwords, oldest first.

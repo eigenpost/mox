@@ -133,7 +133,7 @@ func (h handler) appPasswords(log mlog.Log, w http.ResponseWriter, r *http.Reque
 			return
 		}
 		log.Info("app password created", slog.String("account", accName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)))
-		store.AppPasswordCreatedAlert(log, accName, ap, false, requestAddress(log, h.forwarded, r), sessionDevice(r.Context(), t))
+		store.AppPasswordCreatedAlert(log, accName, ap, requestAddress(log, h.forwarded, r), sessionDevice(r.Context(), t))
 		v := appPasswordJSON(ap)
 		v.Password = value
 		writeJSON(log, w, http.StatusCreated, v)
@@ -268,7 +268,7 @@ func (h handler) appPasswordProfile(log mlog.Log, w http.ResponseWriter, r *http
 
 	handedOut = true
 	log.Info("app password created for a device profile", slog.String("account", accName), slog.String("name", ap.Name), slog.String("scope", string(ap.Scope)), slog.Bool("signed", signed))
-	store.AppPasswordCreatedAlert(log, accName, ap, false, requestAddress(log, h.forwarded, r), sessionDevice(r.Context(), t))
+	store.AppPasswordCreatedAlert(log, accName, ap, requestAddress(log, h.forwarded, r), sessionDevice(r.Context(), t))
 	writeJSON(log, w, http.StatusCreated, struct {
 		appPassword
 		Profile []byte `json:"profile"` // Base64, as JSON encodes bytes.

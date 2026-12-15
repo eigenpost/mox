@@ -105,10 +105,10 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 		log.Errorx(msg, err, slog.String("account", accName))
 		writeError(log, w, http.StatusInternalServerError, "server_error", "")
 	}
-	alert := func(subject, what string) {
+	alert := func(kind, name string) {
 		store.Alert(log, accName, store.AlertMessage{
-			Subject: subject,
-			What:    what,
+			Kind:    kind,
+			Values:  map[string]string{"name": name},
 			Address: requestAddress(log, h.forwarded, r),
 			Device:  sessionDevice(ctx, t),
 		})
@@ -148,7 +148,7 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 			}
 		}
 		log.Info("second factor added", slog.String("account", accName), slog.String("type", string(f.Type)), slog.Int64("id", f.ID))
-		alert("Second factor added", fmt.Sprintf("%s named %q was added to your account.", factorTypeText(f.Type), f.Name))
+		alert("factorAdded", f.Name)
 		writeJSON(log, w, http.StatusCreated, resp)
 	}
 
@@ -288,7 +288,7 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 			return
 		}
 		log.Info("second factor removed", slog.String("account", accName), slog.Int64("id", id))
-		alert("Second factor removed", fmt.Sprintf("%s named %q was removed from your account.", factorTypeText(f.Type), f.Name))
+		alert("factorRemoved", f.Name)
 		w.WriteHeader(http.StatusNoContent)
 
 	case "recovery":
@@ -347,7 +347,7 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 			return
 		}
 		log.Info("second factor imported", slog.String("account", accName), slog.Int64("id", f.ID), slog.Int("recoverycodes", len(hashes)))
-		alert("Second factor added", fmt.Sprintf("%s named %q was added to your account.", factorTypeText(f.Type), f.Name))
+		alert("factorAdded", f.Name)
 		writeJSON(log, w, http.StatusCreated, factorToJSON(f.Info()))
 
 	case "email/begin":
@@ -431,16 +431,6 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 	default:
 		http.NotFound(w, r)
 	}
-}
-
-func factorTypeText(t store.FactorType) string {
-	switch t {
-	case store.FactorPasskey:
-		return "A passkey"
-	case store.FactorEmail:
-		return "An email code"
-	}
-	return "An authenticator app"
 }
 
 // newPasskey verifies the registration of a passkey started with p, and returns

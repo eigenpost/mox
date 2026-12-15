@@ -703,7 +703,7 @@ func TestPasskey(t *testing.T) {
 	if n, err := store.RecoveryCodesLeft(ctxbg, "alice"); err != nil || n != 0 {
 		t.Fatalf("recovery codes left %d %v", n, err)
 	}
-	expectAlertFrom(t, "alice", "Second factor added", `"Eigenpost" <noreply@`+mox.Conf.Static.HostnameDomain.ASCII+`>`)
+	expectAlertFrom(t, "alice", "Second factor added", `"Mail" <noreply@`+mox.Conf.Static.HostnameDomain.ASCII+`>`)
 	// The same credential again: refused, and excluded in the options.
 	r = c.post("/identity/factors/passkey/begin", "access_token", access, "rp_id", "example.org", "origin", testOrigin)
 	if ex, _ := options(t, r.body["options"])["excludeCredentials"].([]any); len(ex) != 1 {
