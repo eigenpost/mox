@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "새 앱 비밀번호",
   "securityNotice.appPasswordCreated.lead": "앱 비밀번호 '{{name}}'이(가) 방금 생성되었습니다.",
   "details.device": "기기: {{device}}",
-  "details.ip": "IP 주소: {{ip}}"
+  "details.ip": "IP 주소: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} 사용 가능",
+  "newVersion.lead": "Eigenpost의 새 버전이 나왔습니다. 변경 사항을 확인한 뒤 서버를 업그레이드하세요.",
+  "newVersion.button": "릴리스 노트",
+  "newVersion.foot": "이 서버의 관리자에게 보낸 메일입니다."
 }

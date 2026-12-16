@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "Nowe hasło aplikacji",
   "securityNotice.appPasswordCreated.lead": "Właśnie utworzono hasło aplikacji o nazwie {{name}}.",
   "details.device": "Urządzenie: {{device}}",
-  "details.ip": "Adres IP: {{ip}}"
+  "details.ip": "Adres IP: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} jest dostępny",
+  "newVersion.lead": "Ukazała się nowa wersja Eigenpost. Przeczytaj, co się zmieniło, a potem zaktualizuj serwer.",
+  "newVersion.button": "Informacje o wydaniu",
+  "newVersion.foot": "Wysłano do administratorów tego serwera."
 }

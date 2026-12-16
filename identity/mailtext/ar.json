@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "كلمة مرور تطبيق جديدة",
   "securityNotice.appPasswordCreated.lead": "تم للتو إنشاء كلمة مرور تطبيق باسم {{name}}.",
   "details.device": "الجهاز: {{device}}",
-  "details.ip": "عنوان IP: {{ip}}"
+  "details.ip": "عنوان IP: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} متاح",
+  "newVersion.lead": "صدر إصدار جديد من Eigenpost. اطّلع على ما تغيّر، ثم حدّث خادمك.",
+  "newVersion.button": "ملاحظات الإصدار",
+  "newVersion.foot": "أُرسلت إلى مسؤولي هذا الخادم."
 }

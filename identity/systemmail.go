@@ -121,6 +121,7 @@ var mailKinds = map[string]mailKind{
 	"twoFactorOn":            {key: "securityNotice.twoFactorOn"},
 	"twoFactorOff":           {key: "securityNotice.twoFactorOff"},
 	"recoveryCodesCreated":   {key: "securityNotice.recoveryCodesCreated"},
+	"newVersion":             {key: "newVersion", button: true},
 	// Alerts of this server's own, and the webmail's too.
 	"passwordChanged":    {key: "securityNotice.passwordChanged"},
 	"newSignIn":          {key: "securityNotice.newSignIn"},

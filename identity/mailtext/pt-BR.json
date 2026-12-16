@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "Nova senha de app",
   "securityNotice.appPasswordCreated.lead": "Uma senha de app chamada {{name}} acabou de ser criada.",
   "details.device": "Dispositivo: {{device}}",
-  "details.ip": "Endereço IP: {{ip}}"
+  "details.ip": "Endereço IP: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} está disponível",
+  "newVersion.lead": "Uma nova versão do Eigenpost foi lançada. Veja o que mudou e depois atualize seu servidor.",
+  "newVersion.button": "Notas da versão",
+  "newVersion.foot": "Enviado aos administradores deste servidor."
 }

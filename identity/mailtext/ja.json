@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "新しいアプリパスワード",
   "securityNotice.appPasswordCreated.lead": "アプリパスワード「{{name}}」が作成されました。",
   "details.device": "デバイス: {{device}}",
-  "details.ip": "IPアドレス: {{ip}}"
+  "details.ip": "IPアドレス: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} が利用可能です",
+  "newVersion.lead": "Eigenpost の新しいバージョンが公開されました。変更内容を確認してから、サーバーをアップグレードしてください。",
+  "newVersion.button": "リリースノート",
+  "newVersion.foot": "このサーバーの管理者に送信されています。"
 }

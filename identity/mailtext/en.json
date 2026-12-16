@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "New app password",
   "securityNotice.appPasswordCreated.lead": "An app password named {{name}} was just created.",
   "details.device": "Device: {{device}}",
-  "details.ip": "IP address: {{ip}}"
+  "details.ip": "IP address: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} is available",
+  "newVersion.lead": "A new version of Eigenpost is out. Read what changed, then upgrade your server.",
+  "newVersion.button": "Release notes",
+  "newVersion.foot": "Sent to the administrators of this server."
 }
