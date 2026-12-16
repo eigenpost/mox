@@ -999,6 +999,14 @@ func listen1(ip string, port int, tlsConfig *tls.Config, name string, kinds []st
 		if err != nil {
 			pkglog.Fatalx("https: listen", err, slog.String("addr", addr))
 		}
+		// Since Go 1.27, http2.ConfigureServer no longer adds "h2" to NextProtos, and Serve
+		// on a TLS listener can't: without it clients only get HTTP/1.1. Autocert's config
+		// lists it, static KeyCerts configs don't.
+		for _, p := range []string{"h2", "http/1.1"} {
+			if !slices.Contains(tlsConfig.NextProtos, p) {
+				tlsConfig.NextProtos = append(tlsConfig.NextProtos, p)
+			}
+		}
 		ln = tls.NewListener(ln, tlsConfig)
 	}
 
