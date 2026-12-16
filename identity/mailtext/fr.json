@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "Nouveau mot de passe d’application",
   "securityNotice.appPasswordCreated.lead": "Un mot de passe d’application nommé {{name}} vient d’être créé.",
   "details.device": "Appareil : {{device}}",
-  "details.ip": "Adresse IP : {{ip}}"
+  "details.ip": "Adresse IP : {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} est disponible",
+  "newVersion.lead": "Une nouvelle version d’Eigenpost est sortie. Lisez ce qui a changé, puis mettez à jour votre serveur.",
+  "newVersion.button": "Notes de version",
+  "newVersion.foot": "Envoyé aux administrateurs de ce serveur."
 }

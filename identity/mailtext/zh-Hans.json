@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "新的应用专用密码",
   "securityNotice.appPasswordCreated.lead": "刚刚创建了名为 {{name}} 的应用专用密码。",
   "details.device": "设备：{{device}}",
-  "details.ip": "IP 地址：{{ip}}"
+  "details.ip": "IP 地址：{{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} 现已推出",
+  "newVersion.lead": "Eigenpost 发布了新版本。请先查看更改内容，再升级您的服务器。",
+  "newVersion.button": "发行说明",
+  "newVersion.foot": "发送给此服务器的管理员。"
 }

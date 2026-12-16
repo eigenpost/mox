@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "Yeni uygulama parolası",
   "securityNotice.appPasswordCreated.lead": "{{name}} adlı bir uygulama parolası az önce oluşturuldu.",
   "details.device": "Cihaz: {{device}}",
-  "details.ip": "IP adresi: {{ip}}"
+  "details.ip": "IP adresi: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} kullanılabilir",
+  "newVersion.lead": "Eigenpost'un yeni bir sürümü çıktı. Nelerin değiştiğini okuyun, ardından sunucunuzu yükseltin.",
+  "newVersion.button": "Sürüm notları",
+  "newVersion.foot": "Bu sunucunun yöneticilerine gönderildi."
 }

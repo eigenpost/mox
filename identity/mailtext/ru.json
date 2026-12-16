@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "Новый пароль приложения",
   "securityNotice.appPasswordCreated.lead": "Только что создан пароль приложения {{name}}.",
   "details.device": "Устройство: {{device}}",
-  "details.ip": "IP-адрес: {{ip}}"
+  "details.ip": "IP-адрес: {{ip}}",
+  "newVersion.subject": "Доступен Eigenpost {{version}}",
+  "newVersion.lead": "Вышла новая версия Eigenpost. Прочитайте, что изменилось, и обновите сервер.",
+  "newVersion.button": "Примечания к выпуску",
+  "newVersion.foot": "Отправлено администраторам этого сервера."
 }

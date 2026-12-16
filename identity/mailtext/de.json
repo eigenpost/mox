@@ -51,5 +51,9 @@
   "securityNotice.appPasswordCreated.subject": "Neues App-Passwort",
   "securityNotice.appPasswordCreated.lead": "Ein App-Passwort namens {{name}} wurde soeben erstellt.",
   "details.device": "Gerät: {{device}}",
-  "details.ip": "IP-Adresse: {{ip}}"
+  "details.ip": "IP-Adresse: {{ip}}",
+  "newVersion.subject": "Eigenpost {{version}} ist verfügbar",
+  "newVersion.lead": "Eine neue Version von Eigenpost ist erschienen. Lesen Sie, was sich geändert hat, und aktualisieren Sie dann Ihren Server.",
+  "newVersion.button": "Versionshinweise",
+  "newVersion.foot": "Gesendet an die Administratoren dieses Servers."
 }
