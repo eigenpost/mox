@@ -1795,7 +1795,7 @@
 				},
 				{
 					"Name": "AccountName",
-					"Docs": "Admin logins use \"(admin)\". If no account is known, \"-\" is used. AccountName has an index for efficiently removing failed login attempts at the end of the list when there are too many, and for efficiently removing all records for an account.",
+					"Docs": "Admin logins use \"(admin)\", and \"(webmail)\" with the webmail key. If no account is known, \"-\" is used. AccountName has an index for efficiently removing failed login attempts at the end of the list when there are too many, and for efficiently removing all records for an account.",
 					"Typewords": [
 						"string"
 					]

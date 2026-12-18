@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -219,6 +220,187 @@ func TestAdminAuth(t *testing.T) {
 
 	api.Logout(ctx)
 	tneedErrorCode(t, "server:error", func() { api.Logout(ctx) })
+}
+
+// TestWebmailKey signs in with the webmail key over HTTP, as a webmail does, and
+// tries what it may and may not do.
+func TestWebmailKey(t *testing.T) {
+	os.RemoveAll("../testdata/webadmin/data")
+	mox.ConfigStaticPath = filepath.FromSlash("../testdata/webadmin/mox.conf")
+	mox.ConfigDynamicPath = filepath.Join(filepath.Dir(mox.ConfigStaticPath), "domains.conf")
+	// The test saves the configuration.
+	domainsConf, err := os.ReadFile(mox.ConfigDynamicPath)
+	tcheck(t, err, "read domains.conf")
+	defer func() {
+		err := os.WriteFile(mox.ConfigDynamicPath, domainsConf, 0660)
+		tcheck(t, err, "restore domains.conf")
+	}()
+	mox.MustLoadConfig(true, false)
+	err = store.Init(ctxbg)
+	tcheck(t, err, "store init")
+	defer func() {
+		err := store.Close()
+		tcheck(t, err, "store close")
+	}()
+	err = queue.Init()
+	tcheck(t, err, "queue init")
+	defer queue.Shutdown()
+
+	adminpwhash, err := bcrypt.GenerateFromPassword([]byte("moxtest123"), bcrypt.MinCost)
+	tcheck(t, err, "generate bcrypt hash")
+	path := mox.ConfigDirPath(mox.Conf.Static.AdminPasswordFile)
+	err = os.WriteFile(path, adminpwhash, 0660)
+	tcheck(t, err, "write password file")
+	defer os.Remove(path)
+
+	apiHandler, err := makeSherpaHandler("/admin/", false)
+	tcheck(t, err, "sherpa handler")
+
+	type session struct {
+		cookies []*http.Cookie
+		csrf    string
+	}
+	// call returns the error code of a call, "" when it succeeded.
+	call := func(s *session, function string, result any, params ...any) string {
+		t.Helper()
+		if params == nil {
+			params = []any{}
+		}
+		body, err := json.Marshal(map[string]any{"params": params})
+		tcheck(t, err, "marshal params")
+		req := httptest.NewRequest("POST", "/api/"+function, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if s.csrf != "" {
+			req.Header.Set("x-mox-csrf", s.csrf)
+		}
+		for _, c := range s.cookies {
+			req.AddCookie(c)
+		}
+		rr := httptest.NewRecorder()
+		handle(apiHandler, false, rr, req)
+		for _, c := range rr.Result().Cookies() {
+			if c.MaxAge >= 0 {
+				s.cookies = append(s.cookies, c)
+			}
+		}
+		var answer struct {
+			Result json.RawMessage `json:"result"`
+			Error  *sherpa.Error   `json:"error"`
+		}
+		err = json.Unmarshal(rr.Body.Bytes(), &answer)
+		tcheck(t, err, "parse answer")
+		if answer.Error != nil {
+			return answer.Error.Code
+		}
+		if result != nil {
+			err := json.Unmarshal(answer.Result, result)
+			tcheck(t, err, "parse result")
+		}
+		return ""
+	}
+	login := func(password string) (*session, string) {
+		t.Helper()
+		s := &session{}
+		var token, csrf string
+		if code := call(s, "LoginPrep", &token); code != "" {
+			t.Fatalf("LoginPrep: %s", code)
+		}
+		code := call(s, "Login", &csrf, token, password)
+		s.csrf = csrf
+		return s, code
+	}
+	expect := func(s *session, code, function string, params ...any) {
+		t.Helper()
+		if got := call(s, function, nil, params...); got != code {
+			t.Errorf("%s: got error code %q, expected %q", function, got, code)
+		}
+	}
+
+	if _, code := login("epwk_unknown"); code != "user:loginFailed" {
+		t.Fatalf("login with unknown webmail key: got %q", code)
+	}
+	admin, code := login("moxtest123")
+	tcompare(t, code, "")
+	var key string
+	tcompare(t, call(admin, "WebmailKeyCreate", &key), "")
+	if !store.IsWebmailKey(key) {
+		t.Fatalf("got key without prefix")
+	}
+	webmail, code := login(key)
+	tcompare(t, code, "")
+
+	// Every function the key covers exists, so a renamed one is noticed.
+	var functions []string
+	for _, fn := range adminDoc.Functions {
+		functions = append(functions, fn.Name)
+	}
+	for name := range webmailFunctions {
+		if !slices.Contains(functions, name) {
+			t.Errorf("webmail key covers unknown function %s", name)
+		}
+	}
+	// Any other is refused, whatever its parameters.
+	for _, name := range functions {
+		if !webmailFunctions[name] {
+			expect(webmail, "user:forbidden", name)
+		}
+	}
+	expect(webmail, "user:forbidden", "Bogus")
+	expect(webmail, "user:forbidden", "")
+
+	// Claiming to be the admin in the cookie changes nothing.
+	for _, c := range webmail.cookies {
+		if c.Name == "webadminsession" {
+			token, _, _ := strings.Cut(c.Value, " ")
+			forged := &session{[]*http.Cookie{{Name: c.Name, Value: token + " %28admin%29"}}, webmail.csrf}
+			expect(forged, "user:forbidden", "WebmailKeyCreate")
+			expect(forged, "user:forbidden", "AccountRemove", "mjl")
+		}
+	}
+
+	expect(webmail, "", "Domains")
+	expect(webmail, "", "DomainConfig", "mox.example")
+	expect(webmail, "", "DomainLocalparts", "mox.example")
+	expect(webmail, "", "Account", "mjl")
+	expect(webmail, "", "AccountRejectsSave", "mjl", "Rejects", false)
+
+	// An account in use keeps its limits, its mail and its send keys.
+	expect(webmail, "user:forbidden", "AccountRemove", "mjl")
+	expect(webmail, "user:forbidden", "AccountSettingsSave", "mjl", 1000, 1000, 0, true, false)
+	expect(webmail, "user:forbidden", "AccountKeepRetiredPeriodsSave", "mjl", 0, 0)
+	expect(webmail, "user:forbidden", "SendKeyCreate", "mjl", "webmail")
+	expect(webmail, "user:forbidden", "SendKeys", "mjl")
+	expect(webmail, "user:forbidden", "SendKeyRemove", "mjl", 1)
+	expect(webmail, "", "SetPassword", "mjl", "forgotten-password")
+
+	// A new account can be set up, and taken back until it has its password.
+	expect(webmail, "", "AccountAdd", "first", "first@mox.example")
+	expect(webmail, "", "AccountRemove", "first")
+	expect(webmail, "", "AccountAdd", "invited", "invited@mox.example")
+	expect(webmail, "", "AccountSettingsSave", "invited", 0, 0, 0, true, false)
+	expect(webmail, "", "AccountKeepRetiredPeriodsSave", "invited", 3600, 0)
+	expect(webmail, "", "SetPassword", "invited", "chosen-password")
+	expect(webmail, "user:forbidden", "AccountSettingsSave", "invited", 0, 0, 0, true, false)
+	expect(webmail, "user:forbidden", "AccountRemove", "invited")
+
+	// The admin's new accounts are not the webmail's, also without a password.
+	expect(admin, "", "AccountAdd", "byadmin", "byadmin@mox.example")
+	expect(webmail, "user:forbidden", "AccountRemove", "byadmin")
+
+	// A system account gives send keys, but takes no password.
+	expect(admin, "", "AccountSystemSave", "byadmin", true)
+	expect(webmail, "", "SendKeyCreate", "byadmin", "webmail")
+	expect(webmail, "", "SendKeys", "byadmin")
+	expect(webmail, "user:forbidden", "SetPassword", "byadmin", "chosen-password")
+	expect(admin, "", "SetPassword", "byadmin", "chosen-password")
+
+	// A new key ends the previous one and its session, not the admin's.
+	tcompare(t, call(admin, "WebmailKeyCreate", nil), "")
+	expect(webmail, "user:badAuth", "Domains")
+	if _, code := login(key); code != "user:loginFailed" {
+		t.Fatalf("login with replaced webmail key: got %q", code)
+	}
+	expect(admin, "", "Version")
 }
 
 func TestAdmin(t *testing.T) {

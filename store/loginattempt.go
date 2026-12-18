@@ -33,7 +33,8 @@ type LoginAttempt struct {
 	First time.Time `bstore:"nonzero,default now"`
 	Count int64     // Number of login attempts for the combination of fields below.
 
-	// Admin logins use "(admin)". If no account is known, "-" is used.
+	// Admin logins use "(admin)", and "(webmail)" with the webmail key. If no account
+	// is known, "-" is used.
 	// AccountName has an index for efficiently removing failed login attempts at the
 	// end of the list when there are too many, and for efficiently removing all records
 	// for an account.
