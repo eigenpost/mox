@@ -1136,7 +1136,7 @@ export interface LoginAttempt {
 	Last: Date  // Last has an index for efficient removal of entries after 30 days.
 	First: Date
 	Count: number  // Number of login attempts for the combination of fields below.
-	AccountName: string  // Admin logins use "(admin)". If no account is known, "-" is used. AccountName has an index for efficiently removing failed login attempts at the end of the list when there are too many, and for efficiently removing all records for an account.
+	AccountName: string  // Admin logins use "(admin)", and "(webmail)" with the webmail key. If no account is known, "-" is used. AccountName has an index for efficiently removing failed login attempts at the end of the list when there are too many, and for efficiently removing all records for an account.
 	LoginAddress: string  // Empty for attempts to login in as admin.
 	RemoteIP: string
 	LocalIP: string
@@ -2628,6 +2628,18 @@ export class Client {
 		const returnTypes: string[][] = [["[]","LoginAttempt"]]
 		const params: any[] = [accountName, limit]
 		return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params) as LoginAttempt[] | null
+	}
+
+	// WebmailKeyCreate returns a new key that signs in to this API, in place of the
+	// admin password, for only what a webmail beside this server needs. The previous
+	// key and its sessions stop working at once. The key is returned only here and
+	// can't be shown again.
+	async WebmailKeyCreate(): Promise<string> {
+		const fn: string = "WebmailKeyCreate"
+		const paramTypes: string[][] = []
+		const returnTypes: string[][] = [["string"]]
+		const params: any[] = []
+		return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params) as string
 	}
 }
 

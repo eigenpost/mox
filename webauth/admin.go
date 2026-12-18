@@ -25,6 +25,29 @@ var Admin SessionAuth = &adminSessionAuth{
 	sessions: map[store.SessionToken]adminSession{},
 }
 
+// WebmailSession is the account name of a session of the webmail key. It is also
+// the login address Check returns for one, which comes from the session and not,
+// like the account name, from the cookie.
+const WebmailSession = "(webmail)"
+
+// WebmailKeyCreate makes a new webmail key, and ends the sessions of the previous
+// one.
+func WebmailKeyCreate(ctx context.Context) (string, error) {
+	key, err := store.WebmailKeyCreate(ctx)
+	if err != nil {
+		return "", err
+	}
+	a := Admin.(*adminSessionAuth)
+	a.Lock()
+	defer a.Unlock()
+	for st, s := range a.sessions {
+		if s.webmail {
+			delete(a.sessions, st)
+		}
+	}
+	return key, nil
+}
+
 // Good chance of fitting one working day.
 const adminSessionLifetime = 12 * time.Hour
 
@@ -32,6 +55,7 @@ type adminSession struct {
 	sessionToken store.SessionToken
 	csrfToken    store.CSRFToken
 	expires      time.Time
+	webmail      bool // Signed in with the webmail key, not the admin password.
 }
 
 type adminSessionAuth struct {
@@ -42,6 +66,14 @@ type adminSessionAuth struct {
 func (a *adminSessionAuth) login(ctx context.Context, log mlog.Log, username, password string) (valid, disabled bool, name string, rerr error) {
 	a.Lock()
 	defer a.Unlock()
+
+	if store.IsWebmailKey(password) {
+		ok, err := store.WebmailKeyCheck(ctx, password)
+		if err != nil || !ok {
+			return false, false, "", err
+		}
+		return true, false, WebmailSession, nil
+	}
 
 	p := mox.ConfigDirPath(mox.Conf.Static.AdminPasswordFile)
 	buf, err := os.ReadFile(p)
@@ -95,7 +127,7 @@ func (a *adminSessionAuth) add(ctx context.Context, log mlog.Log, accountName st
 	csrfToken = store.CSRFToken(base64.RawURLEncoding.EncodeToString(csrfData[:]))
 
 	// Register session.
-	a.sessions[sessionToken] = adminSession{sessionToken, csrfToken, time.Now().Add(adminSessionLifetime)}
+	a.sessions[sessionToken] = adminSession{sessionToken, csrfToken, time.Now().Add(adminSessionLifetime), accountName == WebmailSession}
 	return sessionToken, csrfToken, nil
 }
 
@@ -113,6 +145,9 @@ func (a *adminSessionAuth) use(ctx context.Context, log mlog.Log, accountName st
 	}
 	s.expires = time.Now().Add(adminSessionLifetime)
 	a.sessions[sessionToken] = s
+	if s.webmail {
+		return WebmailSession, nil
+	}
 	return "", nil
 }
 

@@ -1565,6 +1565,17 @@ var api;
 			const params = [accountName, limit];
 			return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params);
 		}
+		// WebmailKeyCreate returns a new key that signs in to this API, in place of the
+		// admin password, for only what a webmail beside this server needs. The previous
+		// key and its sessions stop working at once. The key is returned only here and
+		// can't be shown again.
+		async WebmailKeyCreate() {
+			const fn = "WebmailKeyCreate";
+			const paramTypes = [];
+			const returnTypes = [["string"]];
+			const params = [];
+			return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params);
+		}
 	}
 	api.Client = Client;
 	api.defaultBaseURL = (function () {
