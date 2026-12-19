@@ -146,6 +146,12 @@ func OpenFilter(ctx context.Context, log mlog.Log, params Params, dbPath, bloomP
 	err = f.db.Read(ctx, func(tx *bstore.Tx) error {
 		wc := Wordscore{Word: "-"}
 		err := tx.Get(&wc)
+		if err == bstore.ErrAbsent {
+			// A new filter gets its count when first saved. A backup or a crash before
+			// that leaves one without, as empty as it was.
+			f.modified = true
+			return nil
+		}
 		f.hams = wc.Ham
 		f.spams = wc.Spam
 		return err
