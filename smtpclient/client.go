@@ -41,6 +41,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mjl-/adns"
@@ -125,11 +126,12 @@ type Client struct {
 	tr                      *moxio.TraceReader // Kept for changing trace levels between cmd/auth/data.
 	tw                      *moxio.TraceWriter
 	log                     mlog.Log
-	lastlog                 time.Time // For adding delta timestamps between log lines.
-	cmds                    []string  // Last or active command, for generating errors and metrics.
-	cmdStart                time.Time // Start of command.
-	tls                     bool      // Whether connection is TLS protected.
-	firstReadAfterHandshake bool      // To detect TLS alert error from remote just after handshake.
+	lastlogMu               sync.Mutex // DeliverMultiple logs from two goroutines when pipelining.
+	lastlog                 time.Time  // For adding delta timestamps between log lines.
+	cmds                    []string   // Last or active command, for generating errors and metrics.
+	cmdStart                time.Time  // Start of command.
+	tls                     bool       // Whether connection is TLS protected.
+	firstReadAfterHandshake bool       // To detect TLS alert error from remote just after handshake.
 
 	botched  bool // If set, protocol is out of sync and no further commands can be sent.
 	needRset bool // If set, a new delivery requires an RSET command.
@@ -292,6 +294,8 @@ func New(ctx context.Context, elog *slog.Logger, conn net.Conn, tlsMode TLSMode,
 		hostResult:            ensureResult(opts.HostResult),
 	}
 	c.log = mlog.New("smtpclient", elog).WithFunc(func() []slog.Attr {
+		c.lastlogMu.Lock()
+		defer c.lastlogMu.Unlock()
 		now := time.Now()
 		l := []slog.Attr{
 			slog.Duration("delta", now.Sub(c.lastlog)),

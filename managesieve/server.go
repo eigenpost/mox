@@ -223,6 +223,16 @@ type conn struct {
 	stopSessionWatch func()
 }
 
+// logbg returns a logger for use in another goroutine, such as for login attempts:
+// c.log reads fields of the connection when it logs, which may be changing by then.
+func (c *conn) logbg() mlog.Log {
+	log := mlog.New("managesieve", nil).WithCid(c.cid)
+	if c.username != "" {
+		log = log.With(slog.String("username", c.username))
+	}
+	return log
+}
+
 func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, noRequireSTARTTLS bool) {
 	var remoteIP net.IP
 	if a, ok := nc.RemoteAddr().(*net.TCPAddr); ok {
@@ -241,6 +251,7 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, n
 		localConn:         mox.LocalConn(nc),
 		listenerName:      listenerName,
 	}
+	// Also see (and possibly update) c.logbg, for logging in a goroutine.
 	c.log = mlog.New("managesieve", nil).WithFunc(func() []slog.Attr {
 		l := []slog.Attr{slog.Int64("cid", c.cid)}
 		if c.username != "" {
@@ -276,7 +287,7 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, n
 			c.account = nil
 		}
 		if c.loginAttempt != nil {
-			store.LoginAttemptAdd(context.Background(), c.log, *c.loginAttempt)
+			store.LoginAttemptAdd(context.Background(), c.logbg(), *c.loginAttempt)
 			c.loginAttempt = nil
 		}
 
@@ -768,7 +779,7 @@ func (c *prefixConn) Read(buf []byte) (int, error) {
 
 func (c *conn) newLoginAttempt(authMech string) {
 	if c.loginAttempt != nil {
-		store.LoginAttemptAdd(context.Background(), c.log, *c.loginAttempt)
+		store.LoginAttemptAdd(context.Background(), c.logbg(), *c.loginAttempt)
 	}
 	var state *tls.ConnectionState
 	if tc, ok := c.conn.(*tls.Conn); ok {
@@ -842,7 +853,7 @@ func (c *conn) cmdAuthenticate() {
 		} else if !missingDerivedSecrets {
 			c.limitAdd(mox.LimiterFailedAuth, 1)
 		}
-		store.LoginAttemptAdd(context.Background(), c.log, *c.loginAttempt)
+		store.LoginAttemptAdd(context.Background(), c.logbg(), *c.loginAttempt)
 		c.loginAttempt = nil
 	}()
 
@@ -1063,7 +1074,7 @@ func (c *conn) cmdAuthenticate() {
 	c.username = username
 	if sessionID != "" {
 		conn := c.conn
-		log := c.log
+		log := c.logbg()
 		c.stopSessionWatch = identity.WatchSession(log, sessionID, func() {
 			c.sessionEnded.Store(true)
 			err := conn.SetReadDeadline(time.Now())
