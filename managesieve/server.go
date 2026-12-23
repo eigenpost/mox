@@ -944,32 +944,21 @@ func (c *conn) cmdAuthenticate() {
 			}
 			xno("", "scram not possible")
 		}
-		var xscram store.SCRAM
-		err = acc.DB.Read(context.TODO(), func(tx *bstore.Tx) error {
-			password, err := bstore.QueryTx[store.Password](tx).Get()
-			if err != nil {
-				return err
-			}
-			if h().Size() == sha256.Size {
-				xscram = password.SCRAMSHA256
-			} else {
-				xscram = password.SCRAMSHA1
-			}
-			return nil
-		})
-		if err == bstore.ErrAbsent || err == nil && (len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.StoredKey) == 0) {
+		creds, iterations, salt, err := acc.SCRAMCredentials(context.TODO(), h, false)
+		if err != nil && !errors.Is(err, store.ErrUnknownCredentials) {
+			xcheckf(err, "fetching credentials")
+		}
+		if len(creds) == 0 {
 			missingDerivedSecrets = true
-			c.log.Info("scram auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
+			c.log.Info("scram auth attempt without derived secrets set, sign in with plain or save password again to store secrets", slog.String("username", username))
 			xno("", "scram not possible")
 		}
-		xcheckf(err, "fetching credentials")
-		s1, err := ss.ServerFirst(xscram.Iterations, xscram.Salt)
+		s1, err := ss.ServerFirst(iterations, salt)
 		xcheckf(err, "scram first server step")
 		c.xwrite(quote(base64.StdEncoding.EncodeToString([]byte(s1))) + "\r\n")
 		c.xflush()
 		c2 := c.xreadSASLResponse()
-		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
-		viaPassword = true
+		cred, s3, err := acc.SCRAMFinish(context.TODO(), ss, c2, creds, c.remoteIP.String())
 		if err != nil {
 			if errors.Is(err, scram.ErrInvalidProof) {
 				c.loginAttempt.Result = store.AuthBadCredentials
@@ -982,6 +971,10 @@ func (c *conn) cmdAuthenticate() {
 			}
 			c.loginAttempt.Result = store.AuthBadProtocol
 			xno("", "scram: %s", err)
+		}
+		viaPassword = cred.Password()
+		if cred.AppPassword != nil {
+			c.loginAttempt.UserAgent = cred.AppPassword.Name
 		}
 		defer func() {
 			// The server's final message goes with the OK, RFC 5804 section 2.1.

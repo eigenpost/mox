@@ -172,9 +172,26 @@ func testAuthenticateSCRAM(t *testing.T, tls bool, method string, h func() hash.
 	tc.transactf("bad", "authenticate %s not base64...", method)
 	tc.transactf("no", "authenticate %s %s", method, base64.StdEncoding.EncodeToString([]byte("bad data")))
 
+	// Send keys are only for submission.
+	acc, err := store.OpenAccount(pkglog, "mjl", false)
+	tcheck(t, err, "open account")
+	key, _, err := acc.SendKeyCreate(ctxbg, "printer")
+	tcheck(t, err, "create send key")
+	tcheck(t, acc.Close(), "close account")
+	auth("no", scram.ErrInvalidProof, "mjl@mox.example", key)
+
 	// NFD username, with PRECIS-cleaned password.
 	auth("ok", nil, "mo\u0301x@mox.example", password1)
 
+	tc.close()
+
+	tc = startArgs(t, false, true, tls, true, true, "mjl")
+	app, _, err := store.AppPasswordCreate(ctxbg, "mjl", "phone", store.AppPasswordMail)
+	tcheck(t, err, "create app password")
+	auth("ok", nil, "mjl@mox.example", app)
+	waitLoginAttempt(t, "mjl", func(la store.LoginAttempt) bool {
+		return la.AuthMech == strings.ToLower(method) && la.UserAgent == "phone" && la.Result == store.AuthSuccess
+	})
 	tc.close()
 }
 
