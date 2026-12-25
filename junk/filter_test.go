@@ -202,3 +202,31 @@ func TestFilter(t *testing.T) {
 	err = f.Close()
 	tcheck(t, err, "close filter")
 }
+
+// A filter copied or abandoned before its first save opens as an empty one, and
+// is whole after closing it.
+func TestOpenUnsavedFilter(t *testing.T) {
+	log := mlog.New("junk", nil)
+	params := Params{Onegrams: true, MaxPower: 0.1, TopWords: 10, IgnoreWords: 0.1, RareWords: 1}
+	dir := t.TempDir()
+	dbPath, bloomPath := filepath.Join(dir, "filter.db"), filepath.Join(dir, "filter.bloom")
+	f, err := NewFilter(ctxbg, log, params, dbPath, bloomPath)
+	tcheck(t, err, "new filter")
+	err = f.CloseDiscard()
+	tcheck(t, err, "close without saving")
+
+	for range 2 {
+		f, err = OpenFilter(ctxbg, log, params, dbPath, bloomPath, false)
+		tcheck(t, err, "open filter")
+		if f.hams != 0 || f.spams != 0 {
+			t.Fatalf("got %d ham, %d spam, want an empty filter", f.hams, f.spams)
+		}
+		err = f.Close()
+		tcheck(t, err, "close filter")
+	}
+	db, err := openDB(ctxbg, log, dbPath)
+	tcheck(t, err, "open database")
+	defer db.Close()
+	err = db.Get(ctxbg, &Wordscore{Word: "-"})
+	tcheck(t, err, "the count after closing")
+}
