@@ -242,7 +242,7 @@ export interface LoginAttempt {
 	Last: Date  // Last has an index for efficient removal of entries after 30 days.
 	First: Date
 	Count: number  // Number of login attempts for the combination of fields below.
-	AccountName: string  // Admin logins use "(admin)", and "(webmail)" with the webmail key. If no account is known, "-" is used. AccountName has an index for efficiently removing failed login attempts at the end of the list when there are too many, and for efficiently removing all records for an account.
+	AccountName: string  // Admin logins use "(admin)", "(webmail)" with the webmail key and "(auth)" with the auth key. If no account is known, "-" is used. AccountName has an index for efficiently removing failed login attempts at the end of the list when there are too many, and for efficiently removing all records for an account.
 	LoginAddress: string  // Empty for attempts to login in as admin.
 	RemoteIP: string
 	LocalIP: string

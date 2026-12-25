@@ -1134,3 +1134,27 @@ func TestFactorVerify(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// TestFactorChangeAuthKey checks that a person's token, which the webmail has too,
+// can't change their factors once there is an auth key: it could take away what
+// protects the person's other sign-ins.
+func TestFactorChangeAuthKey(t *testing.T) {
+	defer setup(t)()
+	c := newTClient(t)
+	access := c.post("/identity/token", "grant_type", "password", "username", "alice@example.org", "password", testPassword).str("access_token")
+	_, r := enrollTOTP(t, c, access, "Phone") // Without an auth key, as before.
+	id := itoa(int64(r.body["id"].(float64)))
+
+	key, err := store.AuthKeyCreate(ctxbg)
+	tcheck(t, err, "auth key")
+	webmailKey, err := store.WebmailKeyCreate(ctxbg)
+	tcheck(t, err, "webmail key")
+	for _, op := range []string{"totp/begin", "totp/finish", "passkey/begin", "passkey/finish", "email/begin", "email/finish", "remove", "recovery", "import"} {
+		for _, k := range []string{"", webmailKey, store.AuthKeyPrefix + "wrong"} {
+			expectErr(t, c.post("/identity/factors/"+op, "access_token", access, "id", id, "auth_key", k), http.StatusForbidden, "auth_key_required", "")
+		}
+	}
+	expectStatus(t, c.post("/identity/factors/list", "access_token", access), http.StatusOK)
+	expectErr(t, c.post("/identity/factors/verify", "access_token", access, "code", "000000"), http.StatusBadRequest, "invalid_code", "")
+	expectStatus(t, c.post("/identity/factors/remove", "access_token", access, "id", id, "auth_key", key), http.StatusNoContent)
+}

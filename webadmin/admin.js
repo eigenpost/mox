@@ -1434,6 +1434,16 @@
 			const params = [];
 			return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params);
 		}
+		// AuthKeyCreate is WebmailKeyCreate for the service that signs people in: its key
+		// also makes mailboxes, sets passwords and makes send keys of system accounts.
+		// Once there is one, second factors can only be changed by its holder.
+		async AuthKeyCreate() {
+			const fn = "AuthKeyCreate";
+			const paramTypes = [];
+			const returnTypes = [["string"]];
+			const params = [];
+			return await _sherpaCall(this.baseURL, this.authState, { ...this.options }, paramTypes, returnTypes, fn, params);
+		}
 	};
 	var defaultBaseURL = (function() {
 		let p = location.pathname;

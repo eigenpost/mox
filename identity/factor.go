@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/hex"
@@ -89,6 +90,18 @@ func totpIssuer(email string) string {
 	return mox.Conf.Static.HostnameDomain.Name()
 }
 
+// authorizedFactorChange returns whether factors can be changed with key: when it is
+// the auth key, or there is none.
+func authorizedFactorChange(ctx context.Context, key string) (bool, error) {
+	if store.IsAuthKey(key) {
+		if ok, err := store.ServiceKeyCheck(ctx, key); err != nil || ok {
+			return ok, err
+		}
+	}
+	exists, err := store.AuthKeyExists(ctx)
+	return !exists, err
+}
+
 // factors serves the person's own second factors: op is list, totp/begin,
 // totp/finish, passkey/begin, passkey/finish, remove, recovery, import,
 // verify/begin or verify. Tokens
@@ -100,6 +113,21 @@ func (h handler) factors(log mlog.Log, w http.ResponseWriter, r *http.Request, o
 	}
 	ctx := r.Context()
 	accName := t.Subject
+
+	// A token of the person's is also with the webmail, which must not be able to take
+	// their factors away: with an auth key, changing them needs it.
+	switch op {
+	case "list", "verify/begin", "verify", "verify/email":
+	default:
+		if ok, err := authorizedFactorChange(ctx, r.PostForm.Get("auth_key")); err != nil {
+			log.Errorx("checking auth key", err)
+			writeError(log, w, http.StatusInternalServerError, "server_error", "")
+			return
+		} else if !ok {
+			writeError(log, w, http.StatusForbidden, "auth_key_required", "")
+			return
+		}
+	}
 
 	serverError := func(err error, msg string) {
 		log.Errorx(msg, err, slog.String("account", accName))
