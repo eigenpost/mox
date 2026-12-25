@@ -160,10 +160,11 @@ func TestProxyUntrustedHeader(t *testing.T) {
 // LoopbackUnlimited exempts the proxy's own connections, but not a client
 // address it passes on, even a loopback one.
 func TestProxyLoopbackUnlimited(t *testing.T) {
+	// Reset last: tc's connection reads it until it is closed.
+	defer func() { ratelimit.ExemptLoopback = false }()
 	tc := start(t, false)
 	defer tc.close()
 	defer setTrustedProxies("127.0.0.10/32")()
-	defer func() { ratelimit.ExemptLoopback = false }()
 	ratelimit.ExemptLoopback = true
 	fixedAuthLimiter()
 
