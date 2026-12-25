@@ -24,7 +24,7 @@ import (
 	"github.com/emersion/go-vcard"
 	"github.com/emersion/go-webdav"
 	"github.com/emersion/go-webdav/carddav"
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/davauth"
 	"github.com/mjl-/mox/mlog"

@@ -24,7 +24,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/mjl-/sconf"
+	"xmjl.nl/sconf"
 
 	"github.com/mjl-/mox/admin"
 	"github.com/mjl-/mox/config"
@@ -147,10 +147,7 @@ during those commands instead of during "data".
 	if err != nil {
 		log.Errorx("reading receivedid.key", err)
 		recvidbuf = make([]byte, 16+8)
-		_, err := cryptorand.Read(recvidbuf)
-		if err != nil {
-			log.Fatalx("read random recvid key", err)
-		}
+		cryptorand.Read(recvidbuf)
 	}
 	if err := mox.ReceivedIDInit(recvidbuf[:16], recvidbuf[16:]); err != nil {
 		log.Fatalx("init receivedid", err)
@@ -428,7 +425,7 @@ func writeLocalConfig(log mlog.Log, dir, ip, hostname string) (rerr error) {
 	}
 	acc.AutomaticJunkFlags.Enabled = true
 	acc.AutomaticJunkFlags.JunkMailboxRegexp = "^(junk|spam)"
-	acc.AutomaticJunkFlags.NeutralMailboxRegexp = "^(inbox|neutral|postmaster|dmarc|tlsrpt|rejects)"
+	acc.AutomaticJunkFlags.NeutralMailboxRegexp = "^(inbox|introbox|neutral|postmaster|dmarc|tlsrpt|rejects)"
 	acc.JunkFilter = &config.JunkFilter{
 		Threshold: 0.95,
 		Params: junk.Params{
@@ -487,8 +484,7 @@ func writeLocalConfig(log mlog.Log, dir, ip, hostname string) (rerr error) {
 
 	// Write receivedid.key.
 	recvidbuf := make([]byte, 16+8)
-	_, err = cryptorand.Read(recvidbuf)
-	xcheck(err, "reading random recvid data")
+	cryptorand.Read(recvidbuf)
 	err = os.WriteFile(filepath.Join(dir, "receivedid.key"), recvidbuf, 0660)
 	xcheck(err, "writing receivedid.key")
 

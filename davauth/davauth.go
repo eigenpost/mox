@@ -69,7 +69,7 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t0 := time.Now()
-	remoteIP := webauth.RemoteIP(log, s.Forwarded, r)
+	remoteIP := webauth.ClientIP(log, s.Forwarded, r)
 	if remoteIP == nil {
 		log.Debug("cannot find remote ip for rate limiter")
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)

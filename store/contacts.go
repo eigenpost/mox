@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 )
 
 // AddressBook is an address book of an account, served over CardDAV. Its
@@ -219,7 +219,7 @@ func ContactObjectDelete(tx *bstore.Tx, addressBookID int64, href string) error 
 // returns ErrContactSyncToken when changes from modseq are no longer kept.
 func ContactChanges(tx *bstore.Tx, addressBookID int64, modseq int64) (changed, deleted []ContactObject, current int64, err error) {
 	ab := AddressBook{ID: addressBookID}
-	if err := tx.Get(&ab); err == bstore.ErrAbsent {
+	if err = tx.Get(&ab); err == bstore.ErrAbsent {
 		return nil, nil, 0, ErrAddressBookNotFound
 	} else if err != nil {
 		return nil, nil, 0, err

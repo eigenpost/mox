@@ -15,7 +15,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/dsn"
@@ -70,13 +70,12 @@ func failMsgsTx(qlog mlog.Log, tx *bstore.Tx, msgs []*Msg, dialedIPs map[string]
 	m0 := msgs[0]
 
 	var smtpLines []string
-	var cerr smtpclient.Error
 	var permanent bool
 	var errmsg = err.Error()
 	var code int
 	var secodeOpt string
 	var event webhook.OutgoingEvent
-	if errors.As(err, &cerr) {
+	if cerr, ok := errors.AsType[smtpclient.Error](err); ok {
 		if cerr.Line != "" {
 			smtpLines = append([]string{cerr.Line}, cerr.MoreLines...)
 		}
@@ -191,10 +190,10 @@ func failMsgsTx(qlog mlog.Log, tx *bstore.Tx, msgs []*Msg, dialedIPs map[string]
 			return nil
 		}
 
-		hooks := make([]Hook, len(msgs))
-		for i, m := range msgs {
+		hooks := make([]Hook, len(umsgs))
+		for i, m := range umsgs {
 			var err error
-			hooks[i], err = hookCompose(*m, accConf.OutgoingWebhook.URL, accConf.OutgoingWebhook.Authorization, webhook.EventDelayed, false, code, secodeOpt)
+			hooks[i], err = hookCompose(m, accConf.OutgoingWebhook.URL, accConf.OutgoingWebhook.Authorization, webhook.EventDelayed, false, code, secodeOpt)
 			if err != nil {
 				return fmt.Errorf("composing webhook for failed delivery attempt for msg id %d: %v", m.ID, err)
 			}
@@ -399,7 +398,7 @@ func deliverDSN(log mlog.Log, m Msg, remoteMTA dsn.NameIP, secodeOpt, errmsg str
 	}
 
 	acc.WithWLock(func() {
-		if err := acc.DeliverMailbox(log, mailbox, &msg, msgFile); err != nil {
+		if err := acc.DeliverMailbox(log, mailbox, "", &msg, msgFile); err != nil {
 			qlog("delivering dsn to mailbox", err)
 			return
 		}

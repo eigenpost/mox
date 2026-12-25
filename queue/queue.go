@@ -23,7 +23,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dns"
@@ -323,14 +323,14 @@ type MsgRetired struct {
 
 // Sender of message as used in MAIL FROM.
 func (m MsgRetired) Sender() (path smtp.Path, err error) {
-	path.Localpart = m.RecipientLocalpart
+	path.Localpart = m.SenderLocalpart
 	if strings.HasPrefix(m.SenderDomainStr, "[") && strings.HasSuffix(m.SenderDomainStr, "]") {
 		s := m.SenderDomainStr[1 : len(m.SenderDomainStr)-1]
 		path.IPDomain.IP = net.ParseIP(s)
 		if path.IPDomain.IP == nil {
 			err = fmt.Errorf("parsing ip address %q: %v", s, err)
 		}
-	} else {
+	} else if m.SenderDomainStr != "" {
 		path.IPDomain.Domain, err = dns.ParseDomain(m.SenderDomainStr)
 	}
 	return
@@ -366,6 +366,23 @@ func Init() error {
 		err = DB.Read(mox.Shutdown, func(tx *bstore.Tx) error {
 			return metricHoldUpdate(tx)
 		})
+	}
+	if isNew && err == nil {
+		// Insert Msg with higher ID and remove it again. It will set the sequence for next
+		// ID so queue messages get assigned higher values (especially on new installs,
+		// among which localserve) so there can be no confusion between id's of messages in
+		// an account and id's of messages in the queue.
+		err = DB.Write(mox.Shutdown, func(tx *bstore.Tx) error {
+			m := Msg{ID: 1000 * 1000}
+			err := tx.Insert(&m)
+			if err == nil {
+				err = tx.Delete(&m)
+			}
+			return err
+		})
+		if err != nil {
+			err = fmt.Errorf("increasing Msg.ID sequence: %w", err)
+		}
 	}
 	if err != nil {
 		if isNew {
@@ -791,8 +808,8 @@ func msgqueueKick() {
 
 // NextAttemptAdd adds a duration to the NextAttempt for all matching messages, and
 // kicks the queue.
-func NextAttemptAdd(ctx context.Context, filter Filter, d time.Duration) (affected int, err error) {
-	err = DB.Write(ctx, func(tx *bstore.Tx) error {
+func NextAttemptAdd(ctx context.Context, filter Filter, d time.Duration) (affected int, rerr error) {
+	err := DB.Write(ctx, func(tx *bstore.Tx) error {
 		q := bstore.QueryTx[Msg](tx)
 		if err := filter.apply(q); err != nil {
 			return err
@@ -819,7 +836,7 @@ func NextAttemptAdd(ctx context.Context, filter Filter, d time.Duration) (affect
 
 // NextAttemptSet sets NextAttempt for all matching messages to a new time, and
 // kicks the queue.
-func NextAttemptSet(ctx context.Context, filter Filter, t time.Time) (affected int, err error) {
+func NextAttemptSet(ctx context.Context, filter Filter, t time.Time) (affected int, rerr error) {
 	q := bstore.QueryDB[Msg](ctx, DB)
 	if err := filter.apply(q); err != nil {
 		return 0, err
@@ -833,8 +850,8 @@ func NextAttemptSet(ctx context.Context, filter Filter, t time.Time) (affected i
 }
 
 // HoldSet sets Hold for all matching messages and kicks the queue.
-func HoldSet(ctx context.Context, filter Filter, hold bool) (affected int, err error) {
-	err = DB.Write(ctx, func(tx *bstore.Tx) error {
+func HoldSet(ctx context.Context, filter Filter, hold bool) (affected int, rerr error) {
+	err := DB.Write(ctx, func(tx *bstore.Tx) error {
 		q := bstore.QueryTx[Msg](tx)
 		if err := filter.apply(q); err != nil {
 			return err
@@ -854,7 +871,7 @@ func HoldSet(ctx context.Context, filter Filter, hold bool) (affected int, err e
 }
 
 // TransportSet changes the transport to use for the matching messages.
-func TransportSet(ctx context.Context, filter Filter, transport string) (affected int, err error) {
+func TransportSet(ctx context.Context, filter Filter, transport string) (affected int, rerr error) {
 	q := bstore.QueryDB[Msg](ctx, DB)
 	if err := filter.apply(q); err != nil {
 		return 0, err
@@ -885,9 +902,9 @@ func Drop(ctx context.Context, log mlog.Log, f Filter) (affected int, err error)
 	return failDrop(ctx, log, f, false)
 }
 
-func failDrop(ctx context.Context, log mlog.Log, filter Filter, fail bool) (affected int, err error) {
+func failDrop(ctx context.Context, log mlog.Log, filter Filter, fail bool) (affected int, rerr error) {
 	var msgs []Msg
-	err = DB.Write(ctx, func(tx *bstore.Tx) error {
+	err := DB.Write(ctx, func(tx *bstore.Tx) error {
 		q := bstore.QueryTx[Msg](tx)
 		if err := filter.apply(q); err != nil {
 			return err
@@ -1017,7 +1034,7 @@ func ReleaseNow(ctx context.Context, log mlog.Log, account string, baseID int64)
 }
 
 // RequireTLSSet updates the RequireTLS field of matching messages.
-func RequireTLSSet(ctx context.Context, filter Filter, requireTLS *bool) (affected int, err error) {
+func RequireTLSSet(ctx context.Context, filter Filter, requireTLS *bool) (affected int, rerr error) {
 	q := bstore.QueryDB[Msg](ctx, DB)
 	if err := filter.apply(q); err != nil {
 		return 0, err
@@ -1612,6 +1629,18 @@ func deliver(log mlog.Log, resolver dns.Resolver, m0 Msg) {
 		qlog.Debug("delivering to multiple recipients", slog.Any("msgids", ids), slog.Any("recipients", rcpts))
 	} else {
 		qlog.Debug("delivering to single recipient", slog.Any("msgid", m0.ID), slog.Any("recipient", m0.Recipient()))
+	}
+
+	// Test for "Fail" transport before Localserve.
+	if transport.Fail != nil {
+		err := smtpclient.Error{
+			Permanent: transport.Fail.Code/100 == 5,
+			Code:      transport.Fail.Code,
+			Secode:    smtp.SePol7Other0,
+			Err:       fmt.Errorf("%s", transport.Fail.Message),
+		}
+		failMsgsDB(qlog, msgs, msgs[0].DialedIPs, backoff, dsn.NameIP{}, err)
+		return
 	}
 
 	if Localserve {

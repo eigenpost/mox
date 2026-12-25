@@ -36,7 +36,7 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 	# NOTE: This config file is in 'sconf' format. Indent with tabs. Comments must be
 	# on their own line, they don't end a line. Do not escape or quote strings.
-	# Details: https://pkg.go.dev/github.com/mjl-/sconf.
+	# Details: https://pkg.go.dev/xmjl.nl/sconf.
 
 
 	# Directory where all data is stored, e.g. queue, accounts and messages, ACME TLS
@@ -216,6 +216,11 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# each is used when requesting new certificates through ACME. (optional)
 				HostPrivateKeyFiles:
 					-
+
+				# Disable TLS client authentication with certificates/keys, preventing the TLS
+				# server from requesting a TLS certificate from clients. Useful for working around
+				# clients that don't handle TLS client authentication well. (optional)
+				ClientAuthDisabled: false
 
 			# Maximum size in bytes for incoming and outgoing messages. Default is 100MB.
 			# (optional)
@@ -442,7 +447,7 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# limiting and for the "secure" status of cookies. (optional)
 				Forwarded: false
 
-			# Like WebAPIHTTP, but with plain HTTP, without TLS. (optional)
+			# Like WebAPIHTTPS, but with plain HTTP, without TLS. (optional)
 			WebAPIHTTP:
 				Enabled: false
 
@@ -548,8 +553,8 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# limiting and for the "secure" status of cookies. (optional)
 				Forwarded: false
 
-			# Serve prometheus metrics, for monitoring. You should not enable this on a public
-			# IP. (optional)
+			# Serve prometheus metrics at /metrics and a health check at /health, for
+			# monitoring. You should not enable this on a public IP. (optional)
 			MetricsHTTP:
 				Enabled: false
 
@@ -579,6 +584,10 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# useful when the autoconfig domain is reverse proxied. (optional)
 				NonTLS: false
 
+				# If set, X-Forwarded-* headers are used for the remote IP address for rate
+				# limiting and logging. (optional)
+				Forwarded: false
+
 			# Serve MTA-STS policies describing SMTP TLS requirements. Requires a TLS config.
 			# (optional)
 			MTASTSHTTPS:
@@ -594,12 +603,19 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# useful when the mta-sts domain is reverse proxied. (optional)
 				NonTLS: false
 
+				# If set, X-Forwarded-* headers are used for the remote IP address for rate
+				# limiting and logging. (optional)
+				Forwarded: false
+
 			# All configured WebHandlers will serve on an enabled listener. (optional)
 			WebserverHTTP:
 				Enabled: false
 
 				# Port for plain HTTP (non-TLS) webserver. (optional)
 				Port: 0
+
+				# Disable rate limiting for all requests to this port. (optional)
+				RateLimitDisabled: false
 
 			# All configured WebHandlers will serve on an enabled listener. Either ACME must
 			# be configured, or for each WebHandler domain a TLS certificate must be
@@ -609,6 +625,9 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 				# Port for HTTPS webserver. (optional)
 				Port: 0
+
+				# Disable rate limiting for all requests to this port. (optional)
+				RateLimitDisabled: false
 
 	# Destination for emails delivered to postmaster addresses: a plain 'postmaster'
 	# without domain, 'postmaster@<hostname>' (also for each listener with SMTP
@@ -710,8 +729,8 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 					# Allowed authentication mechanisms. Defaults to SCRAM-SHA-256-PLUS,
 					# SCRAM-SHA-256, SCRAM-SHA-1-PLUS, SCRAM-SHA-1, CRAM-MD5. Not included by default:
-					# PLAIN. Specify the strongest mechanism known to be implemented by the server to
-					# prevent mechanism downgrade attacks. (optional)
+					# PLAIN, LOGIN. Specify the strongest mechanism known to be implemented by the
+					# server to prevent mechanism downgrade attacks. (optional)
 					Mechanisms:
 						-
 
@@ -743,8 +762,8 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 					# Allowed authentication mechanisms. Defaults to SCRAM-SHA-256-PLUS,
 					# SCRAM-SHA-256, SCRAM-SHA-1-PLUS, SCRAM-SHA-1, CRAM-MD5. Not included by default:
-					# PLAIN. Specify the strongest mechanism known to be implemented by the server to
-					# prevent mechanism downgrade attacks. (optional)
+					# PLAIN, LOGIN. Specify the strongest mechanism known to be implemented by the
+					# server to prevent mechanism downgrade attacks. (optional)
 					Mechanisms:
 						-
 
@@ -776,8 +795,8 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 					# Allowed authentication mechanisms. Defaults to SCRAM-SHA-256-PLUS,
 					# SCRAM-SHA-256, SCRAM-SHA-1-PLUS, SCRAM-SHA-1, CRAM-MD5. Not included by default:
-					# PLAIN. Specify the strongest mechanism known to be implemented by the server to
-					# prevent mechanism downgrade attacks. (optional)
+					# PLAIN, LOGIN. Specify the strongest mechanism known to be implemented by the
+					# server to prevent mechanism downgrade attacks. (optional)
 					Mechanisms:
 						-
 
@@ -811,6 +830,16 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# If set, outgoing SMTP connections will *NOT* use IPv6 addresses to connect to
 				# remote SMTP servers. (optional)
 				DisableIPv6: false
+
+			# Immediately fails the delivery attempt. (optional)
+			Fail:
+
+				# SMTP error code and optional enhanced error code to use for the failure. If
+				# empty, 554 is used (transaction failed). (optional)
+				SMTPCode: 0
+
+				# Message to include for the rejection. It will be shown in the DSN. (optional)
+				SMTPMessage:
 
 	# Do not send DMARC reports (aggregate only). By default, aggregate reports on
 	# DMARC evaluations are sent to domains if their DMARC policy requests them.
@@ -908,7 +937,7 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 	# NOTE: This config file is in 'sconf' format. Indent with tabs. Comments must be
 	# on their own line, they don't end a line. Do not escape or quote strings.
-	# Details: https://pkg.go.dev/github.com/mjl-/sconf.
+	# Details: https://pkg.go.dev/xmjl.nl/sconf.
 
 
 	# Domains for which email is accepted. For internationalized domains, use their
@@ -1191,6 +1220,29 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# If not empty, value of Authorization header to add to HTTP requests. (optional)
 				Authorization:
 
+			# Policy for outgoing connections for webhooks for this account. For blocking
+			# access to internal networks. If no policy is set, all outgoing connections are
+			# allowed. Requests to link-local and multicast IPs are always blocked. (optional)
+			WebhookPolicy:
+
+				# If set, requests to loopback IP networks are blocked: 127.0.0.0/8, ::1.
+				BlockLoopback: false
+
+				# If set, requests to private IP networks are blocked: 10.0.0.0/8, 172.16.0.0/12,
+				# 192.168.0.0/16, and fc00::/7.
+				BlockPrivate: false
+
+				# Requests to IPs matching these networks are blocked. Example: 127.0.0.1/8.
+				# (optional)
+				BlockNetworks:
+					-
+
+				# If non-empty, only requests to IPs matching these networks are allowed, and all
+				# others are blocked. If an IP address also matches a block rule, it is still
+				# blocked. Example: 192.168.0.0/16. (optional)
+				AllowNetworks:
+					-
+
 			# Login addresses that cause outgoing email to be sent with SMTP MAIL FROM
 			# addresses with a unique id after the localpart catchall separator (which must be
 			# enabled when addresses are specified here). Any delivery status notifications
@@ -1230,6 +1282,7 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 
 			# Default domain for account. Deprecated behaviour: If a destination is not a full
 			# address but only a localpart, this domain is added to form a full address.
+			# (optional)
 			Domain:
 
 			# Free form description, e.g. full name or alternative contact info. (optional)
@@ -1324,7 +1377,7 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 					# during SMTP RCPT TO with this error response line. Useful when a catchall
 					# address is configured for the domain and messages to some addresses should be
 					# rejected. The response line must start with an error code. Currently the
-					# following error resonse codes are allowed: 421 (temporary local error), 550
+					# following error response codes are allowed: 421 (temporary local error), 550
 					# (user not found). If the line consists of only an error code, an appropriate
 					# error message is added. Rejecting messages with a 4xx code invites later retries
 					# by the remote, while 5xx codes should prevent further delivery attempts.
@@ -1376,6 +1429,16 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 			# (optional)
 			KeepRejects: false
 
+			# Mailbox for delivering messages to Inbox from new first-time message-from
+			# addresses (without established reputation). Useful for deprioritizing mail from
+			# unknown correspondents while keeping mail from known correspondents in Inbox.
+			# Must be different from Inbox and the RejectsMailbox. Moving a message from
+			# Introbox to its originally intended mailbox marks it as nonjunk, so future
+			# messages from the sender are delivered to their regular destination. Ensure this
+			# mailbox is matched by NeutralMailboxRegexp for proper automatic junk flags
+			# handling. (optional)
+			Introbox:
+
 			# Automatically set $Junk and $NotJunk flags based on mailbox messages are
 			# delivered/moved/copied to. Email clients typically have too limited
 			# functionality to conveniently set these flags, especially $NonJunk, but they can
@@ -1392,8 +1455,8 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 				# Example: ^(junk|spam). (optional)
 				JunkMailboxRegexp:
 
-				# Example: ^(inbox|neutral|postmaster|dmarc|tlsrpt|rejects), and you may wish to
-				# add trash depending on how you use it, or leave this empty. (optional)
+				# Example: ^(inbox|introbox|neutral|postmaster|dmarc|tlsrpt|rejects), and you may
+				# wish to add trash depending on how you use it, or leave this empty. (optional)
 				NeutralMailboxRegexp:
 
 				# Example: .* or an empty string. (optional)
@@ -1457,6 +1520,12 @@ See https://pkg.go.dev/github.com/mjl-/sconf for details.
 			# use of weak passwords. Custom account passwords can be set by the admin.
 			# (optional)
 			NoCustomPassword: false
+
+			# IMAP capabilities (upper-case) to disable on the connection after
+			# authentication. Useful if the account uses an email client with an incompatible
+			# implementation for a capability/extension. (optional)
+			IMAPCapabilitiesDisabled:
+				-
 
 			# Routes for delivering outgoing messages through the queue. Each delivery attempt
 			# evaluates these account routes, domain routes and finally global routes. The

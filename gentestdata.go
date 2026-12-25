@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mjl-/bstore"
-	"github.com/mjl-/sconf"
+	"xmjl.nl/bstore"
+	"xmjl.nl/sconf"
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dmarcdb"
@@ -30,7 +30,7 @@ import (
 
 func cmdGentestdata(c *cmd) {
 	c.unlisted = true
-	c.params = "destdir"
+	c.params = "$destdir"
 	c.help = `Generate a data directory populated, for testing upgrades.`
 	args := c.Parse()
 	if len(args) != 1 {

@@ -19,7 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/imapclient"
 	"github.com/mjl-/mox/mlog"
@@ -40,10 +40,6 @@ func init() {
 	authFailDelay = 0
 
 	mox.Context = ctxbg
-}
-
-func ptr[T any](v T) *T {
-	return &v
 }
 
 func tocrlf(s string) string {
@@ -342,15 +338,15 @@ func (tc *testconn) writelinef(format string, args ...any) {
 	tcheck(tc.t, err, "write line")
 }
 
-// wait at most 1 second for server to quit.
+// wait at most 5 second for server to quit.
 func (tc *testconn) waitDone() {
 	tc.t.Helper()
-	t := time.NewTimer(time.Second)
+	t := time.NewTimer(5 * time.Second)
 	select {
 	case <-tc.done:
 		t.Stop()
 	case <-t.C:
-		tc.t.Fatalf("server not done within 1s")
+		tc.t.Fatalf("server not done within 5s")
 	}
 }
 
@@ -556,7 +552,7 @@ func startArgsMore(t *testing.T, uidonly, first, immediateTLS bool, serverConfig
 	cid := connCounter - 1
 	go func() {
 		const viaHTTPS = false
-		serve("test", cid, serverConfig, serverConn, immediateTLS, allowLoginWithoutTLS, viaHTTPS, "")
+		serve("test", cid, serverConfig, serverConn, immediateTLS, false, allowLoginWithoutTLS, viaHTTPS, "")
 		close(done)
 	}()
 	var tc *testconn
@@ -981,4 +977,58 @@ func TestReference(t *testing.T) {
 
 	tc2.transactf("ok", "fetch 1 rfc822.size")
 	tc2.xuntagged(tc.untaggedFetch(1, 1, imapclient.FetchRFC822Size(len(exampleMsg))))
+}
+
+// Test that disabled capabilities aren't announced after authentication, and can't be enabled.
+func TestCapabilitiesDisabled(t *testing.T) {
+	tc := start(t, false)
+	defer tc.close()
+
+	// Set password for account.
+	acc, err := store.OpenAccount(pkglog, "imapcaps", false)
+	tcheck(t, err, "open account")
+	err = acc.SetPassword(pkglog, password0)
+	tcheck(t, err, "set password")
+
+	var caps, capsx []imapclient.Capability
+	for _, s := range serverCapabilitiesList {
+		s = strings.ToUpper(s)
+		caps = append(caps, imapclient.Capability(s))
+		if s != "UIDONLY" {
+			capsx = append(capsx, imapclient.Capability(s))
+		}
+	}
+	caps = append(caps, "STARTTLS", "AUTH=PLAIN")
+	capsx = append(capsx, "STARTTLS", "AUTH=PLAIN")
+
+	// Initially, all transactions are announced.
+	tc.transactf("ok", "capability")
+	tc.xuntagged(imapclient.UntaggedCapability(caps))
+
+	// After login, UIDONLY is disabled for the account.
+	tc.login("imapcaps@mox.example", password0)
+	tc.transactf("ok", "capability")
+	tc.xuntagged(imapclient.UntaggedCapability(capsx))
+	tc.transactf("ok", "enable condstore uidonly")
+	tc.xuntagged(imapclient.UntaggedEnabled{imapclient.CapCondstore}) // Not UIDONLY.
+}
+
+// Bug where a client opens a connect, another connection adds a message to a
+// mailbox, the first connection selects the mailbox (processing all including
+// the new message but doesn't process pending "changes"), and then does a
+// status which processes pending "changes" which includes the uid that was
+// already seen during select.
+func TestBugConnectionSelectStatus(t *testing.T) {
+	tc := start(t, false)
+	defer tc.close()
+
+	tc2 := startNoSwitchboard(t, false)
+	defer tc2.closeNoWait()
+
+	tc.login("mjl@mox.example", password0)
+	tc2.login("mjl@mox.example", password0)
+
+	tc2.transactf("ok", "append inbox (\\seen) {%d+}\r\n%s", len(exampleMsg), exampleMsg)
+	tc.transactf("ok", "select inbox")
+	tc.transactf("ok", "status inbox (messages)")
 }

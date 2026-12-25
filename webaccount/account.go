@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,10 +24,10 @@ import (
 
 	_ "embed"
 
-	"github.com/mjl-/bstore"
-	"github.com/mjl-/sherpa"
-	"github.com/mjl-/sherpadoc"
-	"github.com/mjl-/sherpaprom"
+	"xmjl.nl/bstore"
+	"xmjl.nl/sherpa"
+	"xmjl.nl/sherpadoc"
+	"xmjl.nl/sherpaprom"
 
 	"github.com/mjl-/mox/admin"
 	"github.com/mjl-/mox/config"
@@ -337,8 +338,7 @@ func (w Account) LoginPrep(ctx context.Context) string {
 	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
 
 	var data [8]byte
-	_, err := cryptorand.Read(data[:])
-	xcheckf(ctx, err, "generate token")
+	cryptorand.Read(data[:])
 	loginToken := base64.RawURLEncoding.EncodeToString(data[:])
 
 	webauth.LoginPrep(ctx, log, "webaccount", w.cookiePath, w.isForwarded, reqInfo.Response, reqInfo.Request, loginToken)
@@ -510,9 +510,7 @@ func (Account) DestinationSave(ctx context.Context, destName string, oldDest, ne
 
 		// Make copy of reference values.
 		nd := map[string]config.Destination{}
-		for dn, d := range conf.Destinations {
-			nd[dn] = d
-		}
+		maps.Copy(nd, conf.Destinations)
 		nd[destName] = newDest
 		conf.Destinations = nd
 	})
@@ -591,6 +589,7 @@ func (Account) OutgoingWebhookSave(ctx context.Context, url, authorization strin
 // non-2xx HTTP status codes.
 func (Account) OutgoingWebhookTest(ctx context.Context, urlStr, authorization string, data webhook.Outgoing) (code int, response string, errmsg string) {
 	log := pkglog.WithContext(ctx)
+	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
 
 	xvalidURL(ctx, urlStr)
 	log.Debug("making webhook test call for outgoing message", slog.String("url", urlStr))
@@ -602,7 +601,7 @@ func (Account) OutgoingWebhookTest(ctx context.Context, urlStr, authorization st
 	err := enc.Encode(data)
 	xcheckf(ctx, err, "encoding outgoing webhook data")
 
-	code, response, err = queue.HookPost(ctx, log, 1, 1, urlStr, authorization, b.String())
+	code, response, err = queue.HookPost(ctx, log, 1, 1, urlStr, authorization, b.String(), reqInfo.AccountName)
 	if err != nil {
 		errmsg = err.Error()
 	}
@@ -638,6 +637,7 @@ func xvalidURL(ctx context.Context, s string) {
 // returns non-error regardless of HTTP status code.
 func (Account) IncomingWebhookTest(ctx context.Context, urlStr, authorization string, data webhook.Incoming) (code int, response string, errmsg string) {
 	log := pkglog.WithContext(ctx)
+	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
 
 	xvalidURL(ctx, urlStr)
 	log.Debug("making webhook test call for incoming message", slog.String("url", urlStr))
@@ -648,7 +648,7 @@ func (Account) IncomingWebhookTest(ctx context.Context, urlStr, authorization st
 	enc.SetIndent("", "\t")
 	err := enc.Encode(data)
 	xcheckf(ctx, err, "encoding incoming webhook data")
-	code, response, err = queue.HookPost(ctx, log, 1, 1, urlStr, authorization, b.String())
+	code, response, err = queue.HookPost(ctx, log, 1, 1, urlStr, authorization, b.String(), reqInfo.AccountName)
 	if err != nil {
 		errmsg = err.Error()
 	}
@@ -718,6 +718,50 @@ func (Account) RejectsSave(ctx context.Context, mailbox string, keep bool) {
 		acc.KeepRejects = keep
 	})
 	xcheckf(ctx, err, "saving account rejects settings")
+}
+
+// IntroboxSave saves the mailbox for messages from senders with no established
+// reputation, creating it if it does not exist. The mailbox cannot be Inbox and
+// must be different from RejectsMailbox. If empty, the introbox is disabled.
+func (Account) IntroboxSave(ctx context.Context, mailbox string) {
+	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
+	err := admin.AccountSave(ctx, reqInfo.AccountName, func(acc *config.Account) {
+		acc.Introbox = mailbox
+	})
+	xcheckf(ctx, err, "saving account introbox settings")
+
+	if mailbox == "" {
+		return
+	}
+
+	accConf, ok := mox.Conf.Account(reqInfo.AccountName)
+	if !ok {
+		xcheckf(ctx, fmt.Errorf("account not found after saving introbox settings"), "getting account")
+	}
+	mailbox = accConf.Introbox
+	if mailbox == "" {
+		return
+	}
+
+	log := pkglog.WithContext(ctx)
+	acc, err := store.OpenAccount(log, reqInfo.AccountName, false)
+	xcheckf(ctx, err, "open account")
+	defer func() {
+		err := acc.Close()
+		log.Check(err, "closing account")
+	}()
+
+	acc.WithWLock(func() {
+		var changes []store.Change
+		err := acc.DB.Write(ctx, func(tx *bstore.Tx) error {
+			var modseq store.ModSeq
+			var err error
+			_, changes, err = acc.MailboxEnsure(tx, mailbox, true, store.SpecialUse{}, &modseq)
+			return err
+		})
+		xcheckf(ctx, err, "creating introbox mailbox")
+		store.BroadcastChanges(acc, changes)
+	})
 }
 
 func (Account) TLSPublicKeys(ctx context.Context) ([]store.TLSPublicKey, error) {
@@ -802,4 +846,24 @@ func (Account) LoginAttempts(ctx context.Context, limit int) []store.LoginAttemp
 	l, err := store.LoginAttemptList(ctx, reqInfo.AccountName, limit)
 	xcheckf(ctx, err, "listing login attempts")
 	return l
+}
+
+func (Account) IMAPSave(ctx context.Context, capabilitiesDisabled []string) {
+	// Basic check for capabilities.
+	for _, s := range capabilitiesDisabled {
+		if strings.ToUpper(s) != s {
+			xcheckuserf(ctx, errors.New("capability must be in upper case"), "checking capabilities")
+		}
+		for _, c := range s {
+			if c <= ' ' {
+				xcheckuserf(ctx, errors.New("capability cannot contain control characters"), "checking capabilities")
+			}
+		}
+	}
+
+	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
+	err := admin.AccountSave(ctx, reqInfo.AccountName, func(acc *config.Account) {
+		acc.IMAPCapabilitiesDisabled = capabilitiesDisabled
+	})
+	xcheckf(ctx, err, "saving disabled imap capabilities")
 }

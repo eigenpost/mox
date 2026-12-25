@@ -49,7 +49,7 @@ result in duplicate messages.
 `
 
 func cmdImportMaildir(c *cmd) {
-	c.params = "accountname mailboxname maildir"
+	c.params = "$accountname $mailboxname $maildir"
 	c.help = `Import a maildir into an account.
 
 ` + importCommonHelp + `
@@ -65,7 +65,7 @@ dovecot-keywords file can specify additional flags, like Forwarded/Junk/NotJunk.
 }
 
 func cmdImportMbox(c *cmd) {
-	c.params = "accountname mailboxname mbox"
+	c.params = "$accountname $mailboxname $mbox"
 	c.help = `Import an mbox into an account.
 
 Using mbox is not recommended, maildir is a better defined format.
@@ -81,7 +81,7 @@ Using mbox is not recommended, maildir is a better defined format.
 
 func cmdXImportMaildir(c *cmd) {
 	c.unlisted = true
-	c.params = "accountdir mailboxname maildir"
+	c.params = "$accountdir $mailboxname $maildir"
 	c.help = `Import a maildir into an account by directly accessing the data directory.
 
 
@@ -92,7 +92,7 @@ See "mox help import maildir" for details.
 
 func cmdXImportMbox(c *cmd) {
 	c.unlisted = true
-	c.params = "accountdir mailboxname mbox"
+	c.params = "$accountdir $mailboxname $mbox"
 	c.help = `Import an mbox into an account by directly accessing the data directory.
 
 See "mox help import mbox" for details.
@@ -187,13 +187,11 @@ func ximportctl(ctx context.Context, xctl *ctl, mbox bool) {
 		slog.String("source", src))
 
 	var err error
-	var mboxf *os.File
-	var mdnewf, mdcurf *os.File
 	var msgreader store.MsgSource
 
 	// Ensure normalized form.
 	mailbox = norm.NFC.String(mailbox)
-	mailbox, _, err = store.CheckMailboxName(mailbox, true)
+	mailbox, _, err = config.CheckMailboxName(mailbox, true)
 	xctl.xcheck(err, "checking mailbox name")
 
 	// Open account, creating a database file if it doesn't exist yet. It must be known
@@ -210,21 +208,6 @@ func ximportctl(ctx context.Context, xctl *ctl, mbox bool) {
 	err = a.ThreadingWait(xctl.log)
 	xctl.xcheck(err, "waiting for account thread upgrade")
 
-	defer func() {
-		if mboxf != nil {
-			err := mboxf.Close()
-			xctl.log.Check(err, "closing mbox file after import")
-		}
-		if mdnewf != nil {
-			err := mdnewf.Close()
-			xctl.log.Check(err, "closing maildir new after import")
-		}
-		if mdcurf != nil {
-			err := mdcurf.Close()
-			xctl.log.Check(err, "closing maildir cur after import")
-		}
-	}()
-
 	// Messages don't always have a junk flag set. We'll assume anything in a mailbox
 	// starting with junk or spam is junk mail.
 
@@ -232,15 +215,23 @@ func ximportctl(ctx context.Context, xctl *ctl, mbox bool) {
 	// Mox needs to be able to access those files, the user running the import command
 	// may be a different user who can access the files.
 	if mbox {
+		var mboxf *os.File
 		mboxf, err = os.Open(src)
 		xctl.xcheck(err, "open mbox file")
-		msgreader = store.NewMboxReader(xctl.log, store.CreateMessageTemp, src, mboxf)
+		defer func() {
+			err := mboxf.Close()
+			xctl.log.Check(err, "closing mbox file after import")
+		}()
+
+		msgreader, err = store.NewMboxReader(xctl.log, store.CreateMessageTemp, src, mboxf)
+		xctl.xcheck(err, "opening mbox file for reading")
 	} else {
-		mdnewf, err = os.Open(filepath.Join(src, "new"))
-		xctl.xcheck(err, "open subdir new of maildir")
-		mdcurf, err = os.Open(filepath.Join(src, "cur"))
-		xctl.xcheck(err, "open subdir cur of maildir")
-		msgreader = store.NewMaildirReader(xctl.log, store.CreateMessageTemp, mdnewf, mdcurf)
+		msgreader, err = store.NewMaildirReader(xctl.log, store.CreateMessageTemp, src)
+		xctl.xcheck(err, "opening maildir for reading")
+		defer func() {
+			err := msgreader.Close()
+			xctl.log.Check(err, "closing maildir reader")
+		}()
 	}
 
 	// todo: one goroutine for reading messages, one for parsing the message, one adding to database, one for junk filter training.

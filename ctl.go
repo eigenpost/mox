@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/admin"
 	"github.com/mjl-/mox/config"
@@ -426,8 +426,8 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		/* protocol:
 		> "queueholdrulesadd"
 		> account
-		> senderdomainstr
-		> recipientdomainstr
+		> senderdomainstr or empty
+		> recipientdomainstr or empty
 		< "ok" or error
 		*/
 		var hr queue.HoldRule
@@ -435,10 +435,14 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		senderdomstr := xctl.xread()
 		rcptdomstr := xctl.xread()
 		var err error
-		hr.SenderDomain, err = dns.ParseDomain(senderdomstr)
-		xctl.xcheck(err, "parsing sender domain")
-		hr.RecipientDomain, err = dns.ParseDomain(rcptdomstr)
-		xctl.xcheck(err, "parsing recipient domain")
+		if senderdomstr != "" {
+			hr.SenderDomain, err = dns.ParseDomain(senderdomstr)
+			xctl.xcheck(err, "parsing sender domain")
+		}
+		if rcptdomstr != "" {
+			hr.RecipientDomain, err = dns.ParseDomain(rcptdomstr)
+			xctl.xcheck(err, "parsing recipient domain")
+		}
 		hr, err = queue.HoldRuleAdd(ctx, log, hr)
 		xctl.xcheck(err, "add hold rule")
 		xctl.xwriteok()
@@ -665,7 +669,7 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 				result = "success"
 			}
 			sender, err := qm.Sender()
-			xcheckf(err, "parsing sender")
+			xctl.xcheck(err, "parsing sender")
 			fmt.Fprintf(xw, "%5d %s %s from:%s to:%s last %s error %q\n", qm.ID, qm.Queued.Format(time.RFC3339), result, sender.LogString(), qm.Recipient().LogString(), lastAttempt, qm.LastResult().Error)
 		}
 		if len(qmsgs) == 0 {
@@ -1075,6 +1079,25 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		}
 		xw.xclose()
 
+	case "accountaddresses":
+		/* protocol:
+		> "accountaddresses"
+		> account
+		< "ok" or error
+		< stream
+		*/
+		account := xctl.xread()
+		accConf, ok := mox.Conf.Account(account)
+		if !ok {
+			xctl.xerror("no such account")
+		}
+		xctl.xwriteok()
+		xw := xctl.writer()
+		for _, addr := range slices.Sorted(maps.Keys(accConf.Destinations)) {
+			fmt.Fprintf(xw, "%s\n", addr)
+		}
+		xw.xclose()
+
 	case "accountdisabled":
 		/* protocol:
 		> "accountdisabled"
@@ -1379,6 +1402,30 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 		xctl.xcheck(err, "removing address")
 		xctl.xwriteok()
 
+	case "addressaccount":
+		/* protocol:
+		> "addressaccount"
+		> address
+		< "ok" or error
+		< account
+		*/
+		address := xctl.xread()
+		var addr smtp.Address
+		if strings.HasPrefix(address, "@") {
+			// Handle catchall address.
+			dom, err := dns.ParseDomain(address[1:])
+			xctl.xcheck(err, "parsing domain")
+			addr = smtp.Address{Domain: dom}
+		} else {
+			var err error
+			addr, err = smtp.ParseAddress(address)
+			xctl.xcheck(err, "parsing address")
+		}
+		account, _, _, _, err := mox.LookupAddress(addr.Localpart, addr.Domain, true, false, true)
+		xctl.xcheck(err, "looking up address")
+		xctl.xwriteok()
+		xctl.xwrite(account)
+
 	case "aliaslist":
 		/* protocol:
 		> "aliaslist"
@@ -1551,15 +1598,15 @@ func servectlcmd(ctx context.Context, xctl *ctl, cid int64, shutdown func()) {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		s := ""
+		var s strings.Builder
 		for _, k := range keys {
 			ks := k
 			if ks == "" {
 				ks = "(default)"
 			}
-			s += ks + ": " + mlog.LevelStrings[l[k]] + "\n"
+			s.WriteString(ks + ": " + mlog.LevelStrings[l[k]] + "\n")
 		}
-		xctl.xstreamfrom(strings.NewReader(s))
+		xctl.xstreamfrom(strings.NewReader(s.String()))
 
 	case "setloglevels":
 		/* protocol:

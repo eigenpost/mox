@@ -1,4 +1,6 @@
-// Javascript is generated from typescript, do not modify generated javascript because changes will be overwritten.
+/* Javascript is generated from typescript, do not modify generated javascript because changes will be overwritten. */
+import { dom, style, attr, ElemArg } from "../lib"
+import * as api from './api'
 
 // From HTML.
 declare let page: HTMLElement
@@ -62,7 +64,7 @@ const login = async (reason: string) => {
 								autosize=dom.span(dom._class('autosize'),
 									username=dom.input(
 										attr.required(''),
-										attr.autocomplete('username'),
+										attr.autocomplete('email'),
 										attr.placeholder('jane@example.org'),
 										function change() { autosize.dataset.value = username.value },
 										function input() { autosize.dataset.value = username.value },
@@ -213,6 +215,7 @@ const footer = () =>
 		link('https://www.xmox.nl', 'mox'),
 		' ',
 		moxversion,
+                moxgoos, '/', moxgoarch,
 		', ', dom.a(attr.href('licenses.txt'), 'licenses')
 	)
 
@@ -241,7 +244,7 @@ const box = (color: string, ...l: ElemArg[]) => [
 	dom.br(),
 ]
 
-const green = '#1dea20'
+//const green = '#1dea20'
 const yellow = '#ffe400'
 const red = '#ff7443'
 const blue = '#8bc8ff'
@@ -336,6 +339,9 @@ const index = async () => {
 	let rejectsMailbox: HTMLInputElement
 	let keepRejects: HTMLInputElement
 
+	let introboxFieldset: HTMLFieldSetElement
+	let introboxMailbox: HTMLInputElement
+
 	let outgoingWebhookFieldset: HTMLFieldSetElement
 	let outgoingWebhookURL: HTMLInputElement
 	let outgoingWebhookAuthorization: HTMLInputElement
@@ -394,6 +400,9 @@ const index = async () => {
 
 	let suppressionAddress: HTMLInputElement
 	let suppressionReason: HTMLInputElement
+
+	let imapFieldset: HTMLFieldSetElement
+	let imapCapabilitiesDisabled: HTMLInputElement
 
 	const importTrack = async (token: string) => {
 		const importConnection = dom.div('Waiting for updates...')
@@ -940,7 +949,7 @@ const index = async () => {
 												tpk.Name = ntpk.Name
 												tpk.NoIMAPPreauth = ntpk.NoIMAPPreauth
 											},
-											loginAddress=dom.input(attr.type('email'), attr.value(tpk.LoginAddress), attr.required('')),
+											loginAddress=dom.input(attr.autocomplete('email'), attr.value(tpk.LoginAddress), attr.required('')),
 										),
 									),
 									dom.td(name=dom.input(attr.form(formID), attr.value(tpk.Name), attr.required(''))),
@@ -1000,7 +1009,7 @@ const index = async () => {
 									dom.label(
 										style({display: 'block', marginBottom: '1ex'}),
 										dom.div(dom.b('Login address')),
-										address=dom.input(attr.type('email'), attr.value(localStorageGet('webaccountaddress') || ''), attr.required('')),
+										address=dom.input(attr.autocomplete('email'), attr.value(localStorageGet('webaccountaddress') || ''), attr.required('')),
 										dom.div(style({fontStyle: 'italic', marginTop: '.5ex'}), 'Login address used for sessions using this key.'),
 									),
 									dom.label(
@@ -1198,6 +1207,27 @@ openssl pkcs12 \\
 						'Rare words',
 						attr.title('Occurrences in word database until a word is considered rare and its influence in calculating probability reduced. E.g. 1 or 2.'),
 						dom.div(junkRareWords=dom.input(attr.value('' + (acc.JunkFilter?.RareWords || 2)))),
+					),
+					dom.div(dom.span('\u00a0'), dom.div(dom.submitbutton('Save'))),
+				),
+			),
+		),
+		dom.br(),
+
+		dom.h2('Introbox'),
+		dom.form(
+			async function submit(e: SubmitEvent) {
+				e.preventDefault()
+				e.stopPropagation()
+
+				await check(introboxFieldset, client.IntroboxSave(introboxMailbox.value))
+			},
+			introboxFieldset=dom.fieldset(
+				dom.div(style({display: 'flex', gap: '1em'}),
+					dom.label(
+						'Mailbox',
+						attr.title('Mailbox for delivering messages to Inbox from new first-time message-from addresses (without established reputation). Useful for deprioritizing mail from unknown correspondents while keeping mail from known correspondents in Inbox. Must be different from Inbox and the RejectsMailbox. Moving a message from Introbox to its originally intended mailbox marks it as nonjunk, so future messages from the sender are delivered to their regular destination. Ensure this mailbox is matched by NeutralMailboxRegexp for proper automatic junk flags handling.'),
+						dom.div(introboxMailbox=dom.input(attr.value(acc.Introbox))),
 					),
 					dom.div(dom.span('\u00a0'), dom.div(dom.submitbutton('Save'))),
 				),
@@ -1475,6 +1505,33 @@ openssl pkcs12 \\
 					dom.td(suppressionReason=dom.input(style({width: '100%'}), attr.form('suppressionAdd'))),
 					dom.td(),
 					dom.td(dom.submitbutton('Add suppression', attr.form('suppressionAdd'))),
+				),
+			),
+		),
+		dom.br(),
+
+		dom.h2('IMAP'),
+		dom.form(
+			async function submit(e: SubmitEvent) {
+				e.preventDefault()
+				e.stopPropagation()
+
+				await check(imapFieldset, (async () => await client.IMAPSave(imapCapabilitiesDisabled.value.split(' ').filter(s => s)))())
+			},
+			imapFieldset=dom.fieldset(
+				dom.div(
+					style({display: 'flex', gap: '1em', alignItems: 'flex-end'}),
+					dom.div(
+						dom.label(
+							'Disabled IMAP capabilities (space-separated)',
+							attr.title('IMAP capabilities (upper-case) to disable on the connection after authentication. Useful if the account uses an email client with an incompatible implementation for a capability/extension.'),
+							dom.br(),
+							imapCapabilitiesDisabled=dom.input(attr.value((acc.IMAPCapabilitiesDisabled || []).join(' '))),
+						),
+					),
+					dom.div(
+						dom.submitbutton('Save'),
+					),
 				),
 			),
 		),
@@ -1934,7 +1991,7 @@ const destination = async (name: string) => {
 		dom.br(),
 		dom.br(),
 		dom.br(),
-		dom.p("Apple's mail applications don't do account autoconfiguration, and when adding an account it can choose defaults that don't work with modern email servers. Adding an account through a \"mobileconfig\" profile file can be more convenient: It contains the IMAP/SMTP settings such as host name, port, TLS, authentication mechanism and user name. This profile does not contain a login password. Opening the profile in Safari adds it to the Files app on iOS. Opening the profile in the Files app then adds it under Profiles in System Preferences (macOS) or Settings (iOS), where you can install it. These profiles are not signed, so users will have to ignore the warnings about them being unsigned. ",
+		dom.p("Apple's mail applications don't do account autoconfiguration, and when adding an account it can choose defaults that don't work with modern email servers. Adding an account through a \"mobileconfig\" profile file can be more convenient: It contains the IMAP/SMTP settings such as host name, port, TLS, authentication mechanism and user name. This profile does not contain a login password. Opening the profile should add it to System Preferences (macOS) or Settings (iOS), where you can install it. If that's not the case, you may have to save it as a file and open it from the Finder or Files apps. These profiles are not signed, so users will have to ignore the warnings about them being unsigned. ",
 			dom.br(),
 			dom.a(attr.href('https://autoconfig.'+domainName(acc.DNSDomain)+'/profile.mobileconfig?addresses='+encodeURIComponent(addresses.join(','))+'&name='+encodeURIComponent(dest.FullName)), attr.download(''), 'Download .mobileconfig email account profile'),
 			dom.br(),

@@ -21,8 +21,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
+	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/message"
 	"github.com/mjl-/mox/mlog"
@@ -182,7 +183,7 @@ func sieveDeliver(ctx context.Context, log mlog.Log, a *analysis, st sieveTx) (r
 			add(defaultMailbox, fi.Flags)
 			continue
 		}
-		name, _, err := store.CheckMailboxName(fi.Mailbox, true)
+		name, _, err := config.CheckMailboxName(fi.Mailbox, true)
 		if err != nil {
 			problem("bad mailbox name %q, storing in %s: %v", fi.Mailbox, defaultMailbox, err)
 			add(defaultMailbox, fi.Flags)
@@ -208,7 +209,7 @@ func sieveDeliver(ctx context.Context, log mlog.Log, a *analysis, st sieveTx) (r
 		// Flags from the script are added to those set during analysis, e.g. for
 		// processed reports.
 		m.Flags = m.Flags.Set(t.flags, t.flags)
-		if err := acc.DeliverMailbox(log, t.mailbox, &m, st.dataFile); err != nil {
+		if err := acc.DeliverMailbox(log, t.mailbox, "", &m, st.dataFile); err != nil {
 			if i == 0 {
 				// Like regular delivery: nothing stored yet, let the caller report the
 				// error to the sender.
@@ -271,7 +272,7 @@ func sieveRun(log mlog.Log, script *sieve.Script, a *analysis, st sieveTx, probl
 		EnvelopeTo:   st.rcptTo.XString(true),
 		Now:          time.Now(),
 		MailboxExists: func(name string) bool {
-			if n, _, err := store.CheckMailboxName(name, true); err == nil {
+			if n, _, err := config.CheckMailboxName(name, true); err == nil {
 				return sieveMailboxExists(context.Background(), log, a.d.acc, n)
 			}
 			return false
@@ -711,9 +712,9 @@ func sieveComposeVacation(log mlog.Log, from, to smtp.Path, subject, msgID, inRe
 
 // sieveQueue adds messages from a script to the queue, and registers them as
 // outgoing messages of the account, so they count towards its sending limits.
-func sieveQueue(ctx context.Context, log mlog.Log, acc *store.Account, st sieveTx, l []sieveOutgoing) {
+func sieveQueue(ctx context.Context, baseLog mlog.Log, acc *store.Account, st sieveTx, l []sieveOutgoing) {
 	for _, om := range l {
-		log := log.With(slog.String("kind", om.kind), slog.Any("recipient", om.recipient))
+		log := baseLog.With(slog.String("kind", om.kind), slog.Any("recipient", om.recipient))
 		var reqTLS *bool
 		if om.kind == "redirect" {
 			// Keep REQUIRETLS for the next hop, RFC 8689 section 5.
@@ -841,6 +842,6 @@ func sieveNotify(ctx context.Context, log mlog.Log, acc *store.Account, script *
 		return
 	}
 	m := store.Message{Received: time.Now(), Size: int64(b.Len()), MsgPrefix: []byte{}}
-	err = acc.DeliverMailbox(log, "Inbox", &m, f)
+	err = acc.DeliverMailbox(log, "Inbox", "", &m, f)
 	log.Check(err, "sieve: delivering problem notice")
 }

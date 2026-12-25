@@ -34,10 +34,6 @@ this is html.
 --x--
 `, "\n", "\r\n")
 
-func uint32ptr(v uint32) *uint32 {
-	return &v
-}
-
 func (tc *testconn) xsearch(nums ...uint32) {
 	tc.t.Helper()
 
@@ -316,7 +312,7 @@ func testSearch(t *testing.T, uidonly bool) {
 		tc.xesearch(esearchall("1:3")) // Without any options, "ALL" is implicit.
 
 		tc.transactf("ok", "search return (min max count all) all")
-		tc.xesearch(imapclient.UntaggedEsearch{Min: 1, Max: 3, Count: uint32ptr(3), All: esearchall0("1:3")})
+		tc.xesearch(imapclient.UntaggedEsearch{Min: 1, Max: 3, Count: new(uint32(3)), All: esearchall0("1:3")})
 
 		tc.transactf("ok", "search return (min) all")
 		tc.xesearch(imapclient.UntaggedEsearch{Min: 1})
@@ -352,25 +348,25 @@ func testSearch(t *testing.T, uidonly bool) {
 		tc.xesearch(imapclient.UntaggedEsearch{})
 
 		tc.transactf("ok", "search return (min max all count) not all")
-		tc.xesearch(imapclient.UntaggedEsearch{Count: uint32ptr(0)})
+		tc.xesearch(imapclient.UntaggedEsearch{Count: new(uint32(0))})
 
 		tc.transactf("ok", "search return (min max count all) 1,3")
-		tc.xesearch(imapclient.UntaggedEsearch{Min: 1, Max: 3, Count: uint32ptr(2), All: esearchall0("1,3")})
+		tc.xesearch(imapclient.UntaggedEsearch{Min: 1, Max: 3, Count: new(uint32(2)), All: esearchall0("1,3")})
 
 		tc.transactf("ok", "search return (min max count all) UID 5,7")
-		tc.xesearch(imapclient.UntaggedEsearch{Min: 1, Max: 3, Count: uint32ptr(2), All: esearchall0("1,3")})
+		tc.xesearch(imapclient.UntaggedEsearch{Min: 1, Max: 3, Count: new(uint32(2)), All: esearchall0("1,3")})
 	}
 
 	tc.transactf("ok", "UID search return (min max count all) all")
-	tc.xesearch(imapclient.UntaggedEsearch{UID: true, Min: 5, Max: 7, Count: uint32ptr(3), All: esearchall0("5:7")})
+	tc.xesearch(imapclient.UntaggedEsearch{UID: true, Min: 5, Max: 7, Count: new(uint32(3)), All: esearchall0("5:7")})
 
 	if !uidonly {
 		tc.transactf("ok", "uid search return (min max count all) 1,3")
-		tc.xesearch(imapclient.UntaggedEsearch{UID: true, Min: 5, Max: 7, Count: uint32ptr(2), All: esearchall0("5,7")})
+		tc.xesearch(imapclient.UntaggedEsearch{UID: true, Min: 5, Max: 7, Count: new(uint32(2)), All: esearchall0("5,7")})
 	}
 
 	tc.transactf("ok", "uid search return (min max count all) UID 5,7")
-	tc.xesearch(imapclient.UntaggedEsearch{UID: true, Min: 5, Max: 7, Count: uint32ptr(2), All: esearchall0("5,7")})
+	tc.xesearch(imapclient.UntaggedEsearch{UID: true, Min: 5, Max: 7, Count: new(uint32(2)), All: esearchall0("5,7")})
 
 	if !uidonly {
 		tc.transactf("no", `search return () charset unknown text "mox"`)
@@ -462,7 +458,7 @@ func testSearch(t *testing.T, uidonly bool) {
 // esearchall makes an UntaggedEsearch response with All set, for comparisons.
 func esearchall0(ss string) imapclient.NumSet {
 	seqset := imapclient.NumSet{}
-	for _, rs := range strings.Split(ss, ",") {
+	for rs := range strings.SplitSeq(ss, ",") {
 		t := strings.Split(rs, ":")
 		if len(t) > 2 {
 			panic("bad seqset")
@@ -584,8 +580,8 @@ func testSearchMulti(t *testing.T, selected, uidonly bool) {
 	tc.cmdf("Tag1", `Esearch In (Mailboxes (INBOX Archive Archive)) Return (Min Max Count All) All`)
 	tc.response("ok")
 	tc.xuntagged(
-		imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Min: 5, Max: 7, Count: uint32ptr(3), All: esearchall0("5:7")},
-		imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Archive", UIDValidity: 1, UID: true, Min: 1, Max: 1, Count: uint32ptr(1), All: esearchall0("1")},
+		imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Min: 5, Max: 7, Count: new(uint32(3)), All: esearchall0("5:7")},
+		imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Archive", UIDValidity: 1, UID: true, Min: 1, Max: 1, Count: new(uint32(1)), All: esearchall0("1")},
 	)
 
 	// No response if none of the mailboxes exist.
@@ -746,15 +742,15 @@ func testSearchMulti(t *testing.T, selected, uidonly bool) {
 	tc.response("ok")
 	if selected {
 		tc.xuntagged(
-			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Count: uint32ptr(3)},
-			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Archive", UIDValidity: 1, UID: true, Count: uint32ptr(2)},
+			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Count: new(uint32(3))},
+			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Archive", UIDValidity: 1, UID: true, Count: new(uint32(2))},
 			imapclient.UntaggedExists(4),
 			tc.untaggedFetch(4, 8, imapclient.FetchFlags(nil)),
 		)
 	} else {
 		tc.xuntagged(
-			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Count: uint32ptr(4)},
-			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Archive", UIDValidity: 1, UID: true, Count: uint32ptr(2)},
+			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Count: new(uint32(4))},
+			imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Archive", UIDValidity: 1, UID: true, Count: new(uint32(2))},
 		)
 	}
 
@@ -845,7 +841,7 @@ func testSearchMulti(t *testing.T, selected, uidonly bool) {
 	tc.cmdf("Tag1", `Esearch In (Selected) Return (Save Min Max Count) All`)
 	tc.response("ok")
 	tc.xuntagged(
-		imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Min: 5, Max: 8, Count: uint32ptr(4)},
+		imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, Min: 5, Max: 8, Count: new(uint32(4))},
 	)
 
 	tc.cmdf("Tag1", `Esearch In (Selected) Return () $`)
@@ -853,4 +849,33 @@ func testSearchMulti(t *testing.T, selected, uidonly bool) {
 	tc.xuntagged(
 		imapclient.UntaggedEsearch{Tag: "Tag1", Mailbox: "Inbox", UIDValidity: 1, UID: true, All: esearchall0("5:8")},
 	)
+}
+
+// Red test for issue #389: mox must return a single untagged "* SEARCH ..."
+// response per (UID) SEARCH command, even when there are more than 100 matches.
+// RFC 3501 (../rfc/3501:2737) defines the untagged SEARCH response as one line
+// listing all matching numbers; clients like emersion/go-imap (used by aerc)
+// only retain the last response, so splitting truncates the visible mailbox.
+func TestSearchSingleResponse(t *testing.T) {
+	tc := start(t, false)
+	defer tc.close()
+	tc.login("mjl@mox.example", password0)
+	tc.client.Select("inbox")
+
+	// Append more than 100 messages to cross the chunking boundary in
+	// imapserver/search.go where results are emitted in groups of 100.
+	const n = 101
+	msgs := make([]imapclient.Append, n)
+	for i := range msgs {
+		msgs[i] = makeAppend(exampleMsg)
+	}
+	tc.client.MultiAppend("inbox", msgs[0], msgs[1:]...)
+
+	tc.transactf("ok", "uid search all")
+
+	expected := make([]uint32, n)
+	for i := range expected {
+		expected[i] = uint32(i + 1)
+	}
+	tc.xsearch(expected...)
 }

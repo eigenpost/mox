@@ -91,7 +91,7 @@ func DeliverAlert(log mlog.Log, accountName string, msg []byte) error {
 		MsgPrefix: []byte{},
 	}
 	acc.WithWLock(func() {
-		err = acc.DeliverMailbox(log, "Inbox", &m, f)
+		err = acc.DeliverMailbox(log, "Inbox", "", &m, f)
 	})
 	if err != nil {
 		return fmt.Errorf("delivering: %v", err)

@@ -207,7 +207,7 @@ func HandleStatic(h *config.WebStatic, compress bool, w http.ResponseWriter, r *
 
 	f, err := os.Open(fspath)
 	if err != nil {
-		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
+		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.EINVAL) {
 			if h.ContinueNotFound {
 				// We haven't handled this request, try a next WebHandler in the list.
 				return false
@@ -434,10 +434,10 @@ func HandleForward(h *config.WebForward, w http.ResponseWriter, r *http.Request,
 	if h.StripPath {
 		u := *r.URL
 		u.Path = r.URL.Path[len(path):]
-		if !strings.HasPrefix(u.Path, "/") {
+		if !strings.HasPrefix(u.Path, "/") && u.Path != "" {
 			u.Path = "/" + u.Path
 		}
-		u.RawPath = ""
+		u.RawPath = u.EscapedPath()
 		r.URL = &u
 	}
 
@@ -475,7 +475,7 @@ func HandleForward(h *config.WebForward, w http.ResponseWriter, r *http.Request,
 	upgrade := r.Header.Get("Upgrade")
 	if upgrade != "" && !(r.ProtoMajor == 1 && r.ProtoMinor == 0) {
 		// Websockets have case-insensitive string "websocket".
-		for _, s := range strings.Split(upgrade, ",") {
+		for s := range strings.SplitSeq(upgrade, ",") {
 			if strings.EqualFold(textproto.TrimString(s), "websocket") {
 				forwardWebsocket(h, w, r, path)
 				return true
@@ -484,7 +484,28 @@ func HandleForward(h *config.WebForward, w http.ResponseWriter, r *http.Request,
 	}
 
 	// ReverseProxy will append any remaining path to the configured target URL.
-	proxy := httputil.NewSingleHostReverseProxy(h.TargetURL)
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(preq *httputil.ProxyRequest) {
+			// ReverseProxy removed query parameters it cannot parse, e.g. with a semicolon or a
+			// bare percent sign. We don't interpret the query, the backend gets it unmodified.
+			preq.Out.URL.RawQuery = preq.In.URL.RawQuery
+
+			preq.SetURL(h.TargetURL)
+			// SetURL makes the outgoing request use the host of the target URL. We send the
+			// original Host header, backends can use it to select a virtual host.
+			preq.Out.Host = preq.In.Host
+			// If target URL does not have a path, SetURL appended a slash if the original
+			// request did not have a slash. Revert that by just using the exact request path.
+			if h.TargetURL.Path == "" {
+				preq.Out.URL.Path, preq.Out.URL.RawPath = preq.In.URL.Path, preq.In.URL.RawPath
+			} else if preq.In.URL.Path == "" {
+				// Same, for when StripPath left nothing to add to the path of the target URL.
+				preq.Out.URL.Path, preq.Out.URL.RawPath = h.TargetURL.Path, h.TargetURL.RawPath
+			}
+
+			preq.SetXForwarded()
+		},
+	}
 	proxy.FlushInterval = time.Duration(-1) // Flush after each write.
 	proxy.ErrorLog = golog.New(mlog.LogWriter(mlog.New("net/http/httputil", nil).WithContext(r.Context()), mlog.LevelDebug, "reverseproxy error"), "", 0)
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -549,7 +570,7 @@ func forwardWebsocket(h *config.WebForward, w http.ResponseWriter, r *http.Reque
 
 	// ../rfc/6455:1153
 	var connectionUpgrade bool
-	for _, s := range strings.Split(r.Header.Get("Connection"), ",") {
+	for s := range strings.SplitSeq(r.Header.Get("Connection"), ",") {
 		if strings.EqualFold(textproto.TrimString(s), "upgrade") {
 			connectionUpgrade = true
 			break
@@ -854,7 +875,7 @@ func removeHopByHopHeaders(h http.Header) {
 	// RFC 7230, section 6.1: Remove headers listed in the "Connection" header.
 	// ../rfc/7230:2817
 	for _, f := range h["Connection"] {
-		for _, sf := range strings.Split(f, ",") {
+		for sf := range strings.SplitSeq(f, ",") {
 			if sf = textproto.TrimString(sf); sf != "" {
 				h.Del(sf)
 			}

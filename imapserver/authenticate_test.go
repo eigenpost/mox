@@ -1,6 +1,7 @@
 package imapserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -8,11 +9,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"hash"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -341,7 +344,7 @@ func TestAuthenticateTLSClientCert(t *testing.T) {
 	cid := connCounter
 	go func() {
 		defer serverConn.Close()
-		serve("test", cid, &serverConfig, serverConn, true, false, false, "")
+		serve("test", cid, &serverConfig, serverConn, true, false, false, false, "")
 		close(done)
 	}()
 
@@ -422,5 +425,64 @@ func TestSystemAccount(t *testing.T) {
 		if time.Since(start) > 5*time.Second {
 			t.Fatalf("no login attempt recorded with result %q: %v", store.AuthSystemAccount, las)
 		}
+	}
+}
+
+// Test that escaped backslashes and quotes in a quoted string are parsed, e.g. in
+// a password with LOGIN.
+func TestLoginQuotedEscapes(t *testing.T) {
+	tc := start(t, false)
+	defer tc.close()
+
+	acc, err := store.OpenAccount(pkglog, "mjl", false)
+	tcheck(t, err, "open account")
+	err = acc.SetPassword(pkglog, `te\st"1234\`)
+	tcheck(t, err, "set password")
+	err = acc.Close()
+	tcheck(t, err, "close account")
+
+	tc.transactf("bad", `login mjl@mox.example "te\st"`) // Invalid escape.
+	tc.transactf("no", `login mjl@mox.example "te\\st\"1234"`)
+	tc.transactf("ok", `login mjl@mox.example "te\\st\"1234\\"`)
+}
+
+type syncBuffer struct {
+	sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.Lock()
+	defer b.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.Lock()
+	defer b.Unlock()
+	return b.buf.String()
+}
+
+// Test that credentials in LOGIN and AUTHENTICATE commands with a syntax error
+// are not logged.
+func TestSyntaxErrorCredentialsNotLogged(t *testing.T) {
+	var logbuf syncBuffer
+	connLogger = slog.New(slog.NewTextHandler(&logbuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	defer func() {
+		connLogger = nil
+	}()
+
+	tc := start(t, false)
+	tc.transactf("bad", `login mjl@mox.example "secret\x"`)   // Invalid escape.
+	tc.transactf("bad", `authenticate plain c2VjcmV0 secret`) // Leftover data.
+	tc.transactf("bad", `logout badarg`)                      // Not credentials, line is logged.
+	tc.close()
+
+	logs := logbuf.String()
+	if strings.Contains(logs, "secret") || strings.Contains(logs, "c2VjcmV0") {
+		t.Fatalf("credentials logged:\n%s", logs)
+	}
+	if !strings.Contains(logs, "logout badarg") {
+		t.Fatalf("line with syntax error not logged for non-credential command:\n%s", logs)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/mjl-/sherpa"
+	"xmjl.nl/sherpa"
 
 	"github.com/mjl-/mox/mox-"
 	"github.com/mjl-/mox/webauth"

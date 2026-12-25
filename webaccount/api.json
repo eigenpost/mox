@@ -490,6 +490,19 @@
 			"Returns": []
 		},
 		{
+			"Name": "IntroboxSave",
+			"Docs": "IntroboxSave saves the mailbox for messages from senders with no established\nreputation, creating it if it does not exist. The mailbox cannot be Inbox and\nmust be different from RejectsMailbox. If empty, the introbox is disabled.",
+			"Params": [
+				{
+					"Name": "mailbox",
+					"Typewords": [
+						"string"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "TLSPublicKeys",
 			"Docs": "",
 			"Params": [],
@@ -587,6 +600,20 @@
 					]
 				}
 			]
+		},
+		{
+			"Name": "IMAPSave",
+			"Docs": "",
+			"Params": [
+				{
+					"Name": "capabilitiesDisabled",
+					"Typewords": [
+						"[]",
+						"string"
+					]
+				}
+			],
+			"Returns": []
 		}
 	],
 	"Sections": [],
@@ -609,6 +636,14 @@
 					"Typewords": [
 						"nullable",
 						"IncomingWebhook"
+					]
+				},
+				{
+					"Name": "WebhookPolicy",
+					"Docs": "",
+					"Typewords": [
+						"nullable",
+						"RequestPolicy"
 					]
 				},
 				{
@@ -705,6 +740,13 @@
 					]
 				},
 				{
+					"Name": "Introbox",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
 					"Name": "AutomaticJunkFlags",
 					"Docs": "",
 					"Typewords": [
@@ -745,6 +787,14 @@
 					"Docs": "",
 					"Typewords": [
 						"bool"
+					]
+				},
+				{
+					"Name": "IMAPCapabilitiesDisabled",
+					"Docs": "",
+					"Typewords": [
+						"[]",
+						"string"
 					]
 				},
 				{
@@ -815,6 +865,42 @@
 					"Name": "Authorization",
 					"Docs": "",
 					"Typewords": [
+						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "RequestPolicy",
+			"Docs": "",
+			"Fields": [
+				{
+					"Name": "BlockLoopback",
+					"Docs": "",
+					"Typewords": [
+						"bool"
+					]
+				},
+				{
+					"Name": "BlockPrivate",
+					"Docs": "",
+					"Typewords": [
+						"bool"
+					]
+				},
+				{
+					"Name": "BlockNetworks",
+					"Docs": "",
+					"Typewords": [
+						"[]",
+						"string"
+					]
+				},
+				{
+					"Name": "AllowNetworks",
+					"Docs": "",
+					"Typewords": [
+						"[]",
 						"string"
 					]
 				}
@@ -1361,7 +1447,7 @@
 				},
 				{
 					"Name": "QueueMsgID",
-					"Docs": "ID of message in queue.",
+					"Docs": "ID of message in queue. Note: These are different from IDs of messages in accounts.",
 					"Typewords": [
 						"int64"
 					]
@@ -1626,7 +1712,7 @@
 			"Fields": [
 				{
 					"Name": "MsgID",
-					"Docs": "ID of message in storage, and to use in webapi calls like MessageGet.",
+					"Docs": "ID of message in storage, and to use in webapi calls like MessageGet. These IDs are different from ID from messages in the queue.",
 					"Typewords": [
 						"int64"
 					]
