@@ -222,8 +222,8 @@ func TestAdminAuth(t *testing.T) {
 	tneedErrorCode(t, "server:error", func() { api.Logout(ctx) })
 }
 
-// TestWebmailKey signs in with the webmail key over HTTP, as a webmail does, and
-// tries what it may and may not do.
+// TestWebmailKey signs in with the webmail and auth keys over HTTP, as those
+// services do, and tries what each may and may not do.
 func TestWebmailKey(t *testing.T) {
 	os.RemoveAll("../testdata/webadmin/data")
 	mox.ConfigStaticPath = filepath.FromSlash("../testdata/webadmin/mox.conf")
@@ -328,21 +328,33 @@ func TestWebmailKey(t *testing.T) {
 	}
 	webmail, code := login(key)
 	tcompare(t, code, "")
+	var authKey string
+	tcompare(t, call(admin, "AuthKeyCreate", &authKey), "")
+	if !store.IsAuthKey(authKey) {
+		t.Fatalf("got key without prefix")
+	}
+	auth, code := login(authKey)
+	tcompare(t, code, "")
 
-	// Every function the key covers exists, so a renamed one is noticed.
+	// Every function the keys cover exists, so a renamed one is noticed.
 	var functions []string
 	for _, fn := range adminDoc.Functions {
 		functions = append(functions, fn.Name)
 	}
-	for name := range webmailFunctions {
-		if !slices.Contains(functions, name) {
-			t.Errorf("webmail key covers unknown function %s", name)
+	for session, covered := range serviceFunctions {
+		for name := range covered {
+			if !slices.Contains(functions, name) {
+				t.Errorf("key of %s covers unknown function %s", session, name)
+			}
 		}
 	}
 	// Any other is refused, whatever its parameters.
 	for _, name := range functions {
 		if !webmailFunctions[name] {
 			expect(webmail, "user:forbidden", name)
+		}
+		if !authFunctions[name] {
+			expect(auth, "user:forbidden", name)
 		}
 	}
 	expect(webmail, "user:forbidden", "Bogus")
@@ -354,6 +366,7 @@ func TestWebmailKey(t *testing.T) {
 			token, _, _ := strings.Cut(c.Value, " ")
 			forged := &session{[]*http.Cookie{{Name: c.Name, Value: token + " %28admin%29"}}, webmail.csrf}
 			expect(forged, "user:forbidden", "WebmailKeyCreate")
+			expect(forged, "user:forbidden", "AuthKeyCreate")
 			expect(forged, "user:forbidden", "AccountRemove", "mjl")
 		}
 	}
@@ -364,39 +377,45 @@ func TestWebmailKey(t *testing.T) {
 	expect(webmail, "", "Account", "mjl")
 	expect(webmail, "", "AccountRejectsSave", "mjl", "Rejects", false)
 
-	// An account in use keeps its limits, its mail and its send keys.
-	expect(webmail, "user:forbidden", "AccountRemove", "mjl")
-	expect(webmail, "user:forbidden", "AccountSettingsSave", "mjl", 1000, 1000, 0, true, false)
-	expect(webmail, "user:forbidden", "AccountKeepRetiredPeriodsSave", "mjl", 0, 0)
+	// Nothing that takes over or adds an account is the webmail's.
+	expect(webmail, "user:forbidden", "SetPassword", "mjl", "forgotten-password")
+	expect(webmail, "user:forbidden", "AccountAdd", "first", "first@mox.example")
 	expect(webmail, "user:forbidden", "SendKeyCreate", "mjl", "webmail")
-	expect(webmail, "user:forbidden", "SendKeys", "mjl")
-	expect(webmail, "user:forbidden", "SendKeyRemove", "mjl", 1)
-	expect(webmail, "", "SetPassword", "mjl", "forgotten-password")
+
+	// An account in use keeps its limits, its mail and its send keys.
+	expect(auth, "user:forbidden", "AccountRemove", "mjl")
+	expect(auth, "user:forbidden", "AccountSettingsSave", "mjl", 1000, 1000, 0, true, false)
+	expect(auth, "user:forbidden", "AccountKeepRetiredPeriodsSave", "mjl", 0, 0)
+	expect(auth, "user:forbidden", "SendKeyCreate", "mjl", "auth")
+	expect(auth, "user:forbidden", "SendKeys", "mjl")
+	expect(auth, "user:forbidden", "SendKeyRemove", "mjl", 1)
+	expect(auth, "", "SetPassword", "mjl", "forgotten-password")
 
 	// A new account can be set up, and taken back until it has its password.
-	expect(webmail, "", "AccountAdd", "first", "first@mox.example")
-	expect(webmail, "", "AccountRemove", "first")
-	expect(webmail, "", "AccountAdd", "invited", "invited@mox.example")
-	expect(webmail, "", "AccountSettingsSave", "invited", 0, 0, 0, true, false)
-	expect(webmail, "", "AccountKeepRetiredPeriodsSave", "invited", 3600, 0)
-	expect(webmail, "", "SetPassword", "invited", "chosen-password")
-	expect(webmail, "user:forbidden", "AccountSettingsSave", "invited", 0, 0, 0, true, false)
-	expect(webmail, "user:forbidden", "AccountRemove", "invited")
+	expect(auth, "", "AccountAdd", "first", "first@mox.example")
+	expect(auth, "", "AccountRemove", "first")
+	expect(auth, "", "AccountAdd", "invited", "invited@mox.example")
+	expect(auth, "", "AccountSettingsSave", "invited", 0, 0, 0, true, false)
+	expect(auth, "", "AccountKeepRetiredPeriodsSave", "invited", 3600, 0)
+	expect(auth, "", "SetPassword", "invited", "chosen-password")
+	expect(auth, "user:forbidden", "AccountSettingsSave", "invited", 0, 0, 0, true, false)
+	expect(auth, "user:forbidden", "AccountRemove", "invited")
 
-	// The admin's new accounts are not the webmail's, also without a password.
+	// The admin's new accounts are not auth's, also without a password.
 	expect(admin, "", "AccountAdd", "byadmin", "byadmin@mox.example")
-	expect(webmail, "user:forbidden", "AccountRemove", "byadmin")
+	expect(auth, "user:forbidden", "AccountRemove", "byadmin")
 
 	// A system account gives send keys, but takes no password.
 	expect(admin, "", "AccountSystemSave", "byadmin", true)
-	expect(webmail, "", "SendKeyCreate", "byadmin", "webmail")
-	expect(webmail, "", "SendKeys", "byadmin")
-	expect(webmail, "user:forbidden", "SetPassword", "byadmin", "chosen-password")
+	expect(auth, "", "SendKeyCreate", "byadmin", "auth")
+	expect(auth, "", "SendKeys", "byadmin")
+	expect(auth, "user:forbidden", "SetPassword", "byadmin", "chosen-password")
 	expect(admin, "", "SetPassword", "byadmin", "chosen-password")
 
 	// A new key ends the previous one and its session, not the admin's.
 	tcompare(t, call(admin, "WebmailKeyCreate", nil), "")
 	expect(webmail, "user:badAuth", "Domains")
+	expect(auth, "", "Domains")
 	if _, code := login(key); code != "user:loginFailed" {
 		t.Fatalf("login with replaced webmail key: got %q", code)
 	}

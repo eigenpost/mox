@@ -197,12 +197,12 @@ func handle(apiHandler http.Handler, isForwarded bool, w http.ResponseWriter, r 
 			// Response has been written already.
 			return
 		}
-		if loginAddress == webauth.WebmailSession {
-			if !isAPI || !webmailFunctions[strings.TrimPrefix(r.URL.Path, "/api/")] {
+		if functions, ok := serviceFunctions[loginAddress]; ok {
+			if !isAPI || !functions[strings.TrimPrefix(r.URL.Path, "/api/")] {
 				respondForbidden(w)
 				return
 			}
-			ctx = context.WithValue(ctx, webmailSessionCtxKey, true)
+			ctx = context.WithValue(ctx, authSessionCtxKey, loginAddress == webauth.AuthSession)
 		}
 	}
 
@@ -2005,15 +2005,15 @@ func (Admin) DomainRemove(ctx context.Context, domain string) {
 func (Admin) AccountAdd(ctx context.Context, accountName, address string) {
 	err := admin.AccountAdd(ctx, accountName, address)
 	xcheckf(ctx, err, "adding account")
-	webmailAddedSet(accountName, isWebmailSession(ctx))
+	authAddedSet(accountName, isAuthSession(ctx))
 }
 
 // AccountRemove removes an existing account and reloads the configuration.
 func (Admin) AccountRemove(ctx context.Context, accountName string) {
-	xwebmailNewAccount(ctx, accountName)
+	xauthNewAccount(ctx, accountName)
 	err := admin.AccountRemove(ctx, accountName)
 	xcheckf(ctx, err, "removing account")
-	webmailAddedSet(accountName, false)
+	authAddedSet(accountName, false)
 }
 
 // AddressAdd adds a new address to the account, which must already exist.
@@ -2048,17 +2048,17 @@ func (Admin) SetPassword(ctx context.Context, accountName, password string) {
 		err := acc.Close()
 		log.WithContext(ctx).Check(err, "closing account")
 	}()
-	if conf, _ := acc.Conf(); conf.System && isWebmailSession(ctx) {
-		xforbidden("the webmail key can't set a system account's password")
+	if conf, _ := acc.Conf(); conf.System && isAuthSession(ctx) {
+		xforbidden("the auth key can't set a system account's password")
 	}
 	err = acc.SetPassword(log, password)
 	xcheckf(ctx, err, "setting password")
-	webmailAddedSet(accountName, false)
+	authAddedSet(accountName, false)
 }
 
 // AccountSettingsSave set new settings for an account that only an admin can set.
 func (Admin) AccountSettingsSave(ctx context.Context, accountName string, maxOutgoingMessagesPerDay, maxFirstTimeRecipientsPerDay int, maxMsgSize int64, firstTimeSenderDelay, noCustomPassword bool) {
-	xwebmailNewAccount(ctx, accountName)
+	xauthNewAccount(ctx, accountName)
 	err := admin.AccountSave(ctx, accountName, func(acc *config.Account) {
 		acc.MaxOutgoingMessagesPerDay = maxOutgoingMessagesPerDay
 		acc.MaxFirstTimeRecipientsPerDay = maxFirstTimeRecipientsPerDay
@@ -2142,7 +2142,7 @@ func xcheckSendKeyErr(ctx context.Context, err error, action string) {
 // SendKeyCreate adds a send key, with which the account can submit messages
 // without its password. The key is returned only here and can't be shown again.
 func (Admin) SendKeyCreate(ctx context.Context, accountName, name string) (key string, sendKey store.SendKeyInfo) {
-	xwebmailSystemAccount(ctx, accountName)
+	xauthSystemAccount(ctx, accountName)
 	acc := xopenAccount(ctx, accountName)
 	defer func() {
 		err := acc.Close()
@@ -2155,7 +2155,7 @@ func (Admin) SendKeyCreate(ctx context.Context, accountName, name string) (key s
 
 // SendKeys lists an account's send keys, without the keys.
 func (Admin) SendKeys(ctx context.Context, accountName string) []store.SendKeyInfo {
-	xwebmailSystemAccount(ctx, accountName)
+	xauthSystemAccount(ctx, accountName)
 	acc := xopenAccount(ctx, accountName)
 	defer func() {
 		err := acc.Close()
@@ -2168,7 +2168,7 @@ func (Admin) SendKeys(ctx context.Context, accountName string) []store.SendKeyIn
 
 // SendKeyRemove removes a send key. It stops working at once.
 func (Admin) SendKeyRemove(ctx context.Context, accountName string, id int64) {
-	xwebmailSystemAccount(ctx, accountName)
+	xauthSystemAccount(ctx, accountName)
 	acc := xopenAccount(ctx, accountName)
 	defer func() {
 		err := acc.Close()
@@ -2492,7 +2492,7 @@ func (Admin) AccountRejectsSave(ctx context.Context, accountName, mailbox string
 // messages and webhooks are kept, as the account's own KeepRetiredPeriodsSave
 // does.
 func (Admin) AccountKeepRetiredPeriodsSave(ctx context.Context, accountName string, keepRetiredMessagePeriod, keepRetiredWebhookPeriod time.Duration) {
-	xwebmailNewAccount(ctx, accountName)
+	xauthNewAccount(ctx, accountName)
 	xcheckaccount(ctx, accountName)
 	err := admin.AccountSave(ctx, accountName, func(acc *config.Account) {
 		acc.KeepRetiredMessagePeriod = keepRetiredMessagePeriod

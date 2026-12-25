@@ -30,10 +30,22 @@ var Admin SessionAuth = &adminSessionAuth{
 // like the account name, from the cookie.
 const WebmailSession = "(webmail)"
 
+// AuthSession is WebmailSession for the auth key.
+const AuthSession = "(auth)"
+
 // WebmailKeyCreate makes a new webmail key, and ends the sessions of the previous
 // one.
 func WebmailKeyCreate(ctx context.Context) (string, error) {
-	key, err := store.WebmailKeyCreate(ctx)
+	return serviceKeyCreate(ctx, WebmailSession, store.WebmailKeyCreate)
+}
+
+// AuthKeyCreate is WebmailKeyCreate for the auth key.
+func AuthKeyCreate(ctx context.Context) (string, error) {
+	return serviceKeyCreate(ctx, AuthSession, store.AuthKeyCreate)
+}
+
+func serviceKeyCreate(ctx context.Context, session string, create func(ctx context.Context) (string, error)) (string, error) {
+	key, err := create(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -41,7 +53,7 @@ func WebmailKeyCreate(ctx context.Context) (string, error) {
 	a.Lock()
 	defer a.Unlock()
 	for st, s := range a.sessions {
-		if s.webmail {
+		if s.service == session {
 			delete(a.sessions, st)
 		}
 	}
@@ -55,7 +67,7 @@ type adminSession struct {
 	sessionToken store.SessionToken
 	csrfToken    store.CSRFToken
 	expires      time.Time
-	webmail      bool // Signed in with the webmail key, not the admin password.
+	service      string // WebmailSession or AuthSession when signed in with that key, empty for the admin password.
 }
 
 type adminSessionAuth struct {
@@ -67,10 +79,13 @@ func (a *adminSessionAuth) login(ctx context.Context, log mlog.Log, username, pa
 	a.Lock()
 	defer a.Unlock()
 
-	if store.IsWebmailKey(password) {
-		ok, err := store.WebmailKeyCheck(ctx, password)
+	if store.IsWebmailKey(password) || store.IsAuthKey(password) {
+		ok, err := store.ServiceKeyCheck(ctx, password)
 		if err != nil || !ok {
 			return false, false, "", err
+		}
+		if store.IsAuthKey(password) {
+			return true, false, AuthSession, nil
 		}
 		return true, false, WebmailSession, nil
 	}
@@ -123,7 +138,11 @@ func (a *adminSessionAuth) add(ctx context.Context, log mlog.Log, accountName st
 	csrfToken = store.CSRFToken(base64.RawURLEncoding.EncodeToString(csrfData[:]))
 
 	// Register session.
-	a.sessions[sessionToken] = adminSession{sessionToken, csrfToken, time.Now().Add(adminSessionLifetime), accountName == WebmailSession}
+	var service string
+	if accountName == WebmailSession || accountName == AuthSession {
+		service = accountName
+	}
+	a.sessions[sessionToken] = adminSession{sessionToken, csrfToken, time.Now().Add(adminSessionLifetime), service}
 	return sessionToken, csrfToken, nil
 }
 
@@ -141,10 +160,7 @@ func (a *adminSessionAuth) use(ctx context.Context, log mlog.Log, accountName st
 	}
 	s.expires = time.Now().Add(adminSessionLifetime)
 	a.sessions[sessionToken] = s
-	if s.webmail {
-		return WebmailSession, nil
-	}
-	return "", nil
+	return s.service, nil
 }
 
 func (a *adminSessionAuth) remove(ctx context.Context, log mlog.Log, accountName string, sessionToken store.SessionToken) error {
