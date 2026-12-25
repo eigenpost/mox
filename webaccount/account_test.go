@@ -28,8 +28,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mjl-/bstore"
-	"github.com/mjl-/sherpa"
+	"xmjl.nl/bstore"
+	"xmjl.nl/sherpa"
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dns"
@@ -283,6 +283,21 @@ func TestAccount(t *testing.T) {
 
 	api.DestinationSave(ctx, "mjl☺@mox.example", account.Destinations["mjl☺@mox.example"], account.Destinations["mjl☺@mox.example"]) // todo: save modified value and compare it afterwards
 
+	// Header field regexp with newline would inject lines into domains.conf.
+	badDest := account.Destinations["mjl☺@mox.example"]
+	badDest.Rulesets = []config.Ruleset{{HeadersRegexp: map[string]string{"^list-id$\n\t\t\t\t\tx": "test"}, Mailbox: "Inbox"}}
+	tneedErrorCode(t, "user:error", func() {
+		api.DestinationSave(ctx, "mjl☺@mox.example", account.Destinations["mjl☺@mox.example"], badDest)
+	})
+
+	// Header field regexps that would not parse back from domains.conf.
+	for _, k := range []string{"", "a:b", "(?:a|b)", "#x", " #x"} {
+		badDest.Rulesets = []config.Ruleset{{HeadersRegexp: map[string]string{k: "test"}, Mailbox: "Inbox"}}
+		tneedErrorCode(t, "user:error", func() {
+			api.DestinationSave(ctx, "mjl☺@mox.example", account.Destinations["mjl☺@mox.example"], badDest)
+		})
+	}
+
 	api.AccountSaveFullName(ctx, account.FullName+" changed") // todo: check if value was changed
 	api.AccountSaveFullName(ctx, account.FullName)
 
@@ -518,7 +533,22 @@ func TestAccount(t *testing.T) {
 
 	api.RejectsSave(ctx, "Rejects", true)
 	api.RejectsSave(ctx, "Rejects", false)
+	tneedErrorCode(t, "user:error", func() { api.IntroboxSave(ctx, "Rejects") })
 	api.RejectsSave(ctx, "", false) // Restore.
+
+	api.IntroboxSave(ctx, "inbox/Intro")
+	err = acc.DB.Read(ctx, func(tx *bstore.Tx) error {
+		mb, err := acc.MailboxFind(tx, "Inbox/Intro")
+		tcheck(t, err, "looking up introbox mailbox")
+		if mb == nil {
+			t.Fatalf("missing introbox mailbox")
+		}
+		return nil
+	})
+	tcheck(t, err, "checking introbox mailbox")
+	tneedErrorCode(t, "user:error", func() { api.IntroboxSave(ctx, "Inbox") })
+	tneedErrorCode(t, "user:error", func() { api.IntroboxSave(ctx, "bad//name") })
+	api.IntroboxSave(ctx, "") // Restore.
 
 	// Make cert for TLSPublicKey.
 	certBuf := fakeCert(t)
@@ -559,6 +589,14 @@ func TestAccount(t *testing.T) {
 	tpkl, err = api.TLSPublicKeys(ctx)
 	tcheck(t, err, "list tls public keys")
 	tcompare(t, len(tpkl), 0)
+
+	tneedErrorCode(t, "user:error", func() { api.IMAPSave(ctx, []string{"BAD\nBAD"}) })
+	api.IMAPSave(ctx, []string{"UIDONLY"})
+	account, _, _, _ = api.Account(ctx)
+	tcompare(t, account.IMAPCapabilitiesDisabled, []string{"UIDONLY"})
+	api.IMAPSave(ctx, []string{})
+	account, _, _, _ = api.Account(ctx)
+	tcompare(t, account.IMAPCapabilitiesDisabled, []string{})
 
 	api.Logout(ctx)
 	tneedErrorCode(t, "server:error", func() { api.Logout(ctx) })

@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/mlog"
 	"github.com/mjl-/mox/mox-"
@@ -43,9 +43,11 @@ func TestPasswordKeysUpgrade(t *testing.T) {
 	old.CRAMMD5.Ipad.Write([]byte("ipad"))
 	old.CRAMMD5.Opad.Write([]byte("opad"))
 	old.SCRAMSHA1 = SCRAM{Salt: scram.MakeRandom(), Iterations: 4096}
-	old.SCRAMSHA1.SaltedPassword = scram.SaltPassword(sha1.New, password, old.SCRAMSHA1.Salt, 4096)
+	old.SCRAMSHA1.SaltedPassword, err = scram.SaltPassword(sha1.New, password, old.SCRAMSHA1.Salt, 4096)
+	tcheck(t, err, "salt password")
 	old.SCRAMSHA256 = SCRAM{Salt: scram.MakeRandom(), Iterations: 4096}
-	old.SCRAMSHA256.SaltedPassword = scram.SaltPassword(sha256.New, password, old.SCRAMSHA256.Salt, 4096)
+	old.SCRAMSHA256.SaltedPassword, err = scram.SaltPassword(sha256.New, password, old.SCRAMSHA256.Salt, 4096)
+	tcheck(t, err, "salt password")
 
 	acc, err := OpenAccount(log, "mjl", false)
 	tcheck(t, err, "open account")

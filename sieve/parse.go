@@ -115,7 +115,7 @@ func (p *parser) command(depth int) (*node, error) {
 		return n, nil
 	}
 	if !p.isPunct("{") {
-		t := p.peek()
+		t = p.peek()
 		return nil, errorf(t.line, "expected \";\" or block, got %s", describe(t))
 	}
 	if depth >= maxBlockNesting {

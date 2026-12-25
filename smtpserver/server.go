@@ -37,7 +37,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/dkim"
@@ -207,12 +207,14 @@ func Listen() {
 		listener := mox.Conf.Static.Listeners[name]
 
 		var tlsConfig, tlsConfigDelivery *tls.Config
+		var noTLSClientAuth bool
 		if listener.TLS != nil {
 			tlsConfig = listener.TLS.Config
 			// For SMTP delivery, if we get a TLS handshake for an SNI hostname that we don't
 			// allow, we'll fallback to a certificate for the listener hostname instead of
 			// causing the connection to fail. May improve interoperability.
 			tlsConfigDelivery = listener.TLS.ConfigFallback
+			noTLSClientAuth = listener.TLS.ClientAuthDisabled
 		}
 
 		maxMsgSize := listener.SMTPMaxMessageSize
@@ -235,7 +237,7 @@ func Listen() {
 					// https://github.com/golang/go/issues/70232.
 					tlsConfigDelivery.SessionTicketsDisabled = listener.SMTP.TLSSessionTicketsDisabled == nil || *listener.SMTP.TLSSessionTicketsDisabled
 				}
-				listen1("smtp", name, ip, port, hostname, tlsConfigDelivery, false, false, maxMsgSize, false, listener.SMTP.RequireSTARTTLS, !listener.SMTP.NoRequireTLS, listener.SMTP.DNSBLZones, firstTimeSenderDelay)
+				listen1("smtp", name, ip, port, hostname, tlsConfigDelivery, false, false, noTLSClientAuth, maxMsgSize, false, listener.SMTP.RequireSTARTTLS, !listener.SMTP.NoRequireTLS, listener.SMTP.DNSBLZones, firstTimeSenderDelay)
 			}
 		}
 		if listener.Submission.Enabled {
@@ -245,7 +247,7 @@ func Listen() {
 			}
 			port := config.Port(listener.Submission.Port, 587)
 			for _, ip := range listener.IPs {
-				listen1("submission", name, ip, port, hostname, tlsConfig, true, false, maxMsgSize, !listener.Submission.NoRequireSTARTTLS, !listener.Submission.NoRequireSTARTTLS, true, nil, 0)
+				listen1("submission", name, ip, port, hostname, tlsConfig, true, false, noTLSClientAuth, maxMsgSize, !listener.Submission.NoRequireSTARTTLS, !listener.Submission.NoRequireSTARTTLS, true, nil, 0)
 			}
 		}
 
@@ -256,7 +258,7 @@ func Listen() {
 			}
 			port := config.Port(listener.Submissions.Port, 465)
 			for _, ip := range listener.IPs {
-				listen1("submissions", name, ip, port, hostname, tlsConfig, true, true, maxMsgSize, true, true, true, nil, 0)
+				listen1("submissions", name, ip, port, hostname, tlsConfig, true, true, noTLSClientAuth, maxMsgSize, true, true, true, nil, 0)
 			}
 		}
 	}
@@ -264,7 +266,7 @@ func Listen() {
 
 var servers []func()
 
-func listen1(protocol, name, ip string, port int, hostname dns.Domain, tlsConfig *tls.Config, submission, xtls bool, maxMessageSize int64, requireTLSForAuth, requireTLSForDelivery, requireTLS bool, dnsBLs []dns.Domain, firstTimeSenderDelay time.Duration) {
+func listen1(protocol, name, ip string, port int, hostname dns.Domain, tlsConfig *tls.Config, submission, xtls, noTLSClientAuth bool, maxMessageSize int64, requireTLSForAuth, requireTLSForDelivery, requireTLS bool, dnsBLs []dns.Domain, firstTimeSenderDelay time.Duration) {
 	log := mlog.New("smtpserver", nil)
 	addr := net.JoinHostPort(ip, fmt.Sprintf("%d", port))
 	if os.Getuid() == 0 {
@@ -298,7 +300,7 @@ func listen1(protocol, name, ip string, port int, hostname dns.Domain, tlsConfig
 
 			// Package is set on the resolver by the dkim/spf/dmarc/etc packages.
 			resolver := dns.StrictResolver{Log: log.Logger}
-			go serve(name, mox.Cid(), hostname, tlsConfig, conn, resolver, submission, xtls, false, maxMessageSize, requireTLSForAuth, requireTLSForDelivery, requireTLS, dnsBLs, firstTimeSenderDelay)
+			go serve(name, mox.Cid(), hostname, tlsConfig, conn, resolver, submission, xtls, false, noTLSClientAuth, maxMessageSize, requireTLSForAuth, requireTLSForDelivery, requireTLS, dnsBLs, firstTimeSenderDelay)
 		}
 	}
 
@@ -322,10 +324,11 @@ type conn struct {
 	origConn net.Conn
 	conn     net.Conn
 
-	tls           bool
-	extRequireTLS bool // Whether to announce and allow the REQUIRETLS extension.
-	viaHTTPS      bool // Whether the connection came in via the HTTPS port (using TLS ALPN).
-	resolver      dns.Resolver
+	tls             bool
+	extRequireTLS   bool // Whether to announce and allow the REQUIRETLS extension.
+	viaHTTPS        bool // Whether the connection came in via the HTTPS port (using TLS ALPN).
+	noTLSClientAuth bool
+	resolver        dns.Resolver
 	// The "x" in the readers and writes indicate Read and Write errors use panic to
 	// propagate the error.
 	xbr                   *bufio.Reader
@@ -444,7 +447,7 @@ func (c *conn) loginAttempt(useTLS bool, authMech string) store.LoginAttempt {
 // makeTLSConfig makes a new tls config that is bound to the connection for
 // possible client certificate authentication in case of submission.
 func (c *conn) makeTLSConfig() *tls.Config {
-	if !c.submission {
+	if !c.submission || c.noTLSClientAuth {
 		return c.baseTLSConfig
 	}
 
@@ -549,7 +552,7 @@ func (c *conn) tlsClientAuthVerifyPeerCertParsed(cert *x509.Certificate) error {
 		if err == bstore.ErrAbsent {
 			la.Result = store.AuthBadCredentials
 		}
-		return fmt.Errorf("looking up tls public key with fingerprint %s: %v", fp, err)
+		return fmt.Errorf("looking up tls public key with fingerprint %s, subject %q, issuer %q: %v", fp, cert.Subject, cert.Issuer, err)
 	}
 	la.LoginAddress = pubKey.LoginAddress
 
@@ -629,7 +632,7 @@ func (c *conn) xtlsHandshakeAndAuthenticate(conn net.Conn) {
 	cancel()
 
 	cs := tlsConn.ConnectionState()
-	if cs.DidResume && len(cs.PeerCertificates) > 0 {
+	if cs.DidResume && len(cs.PeerCertificates) > 0 && !c.noTLSClientAuth {
 		// Verify client after session resumption.
 		err := c.tlsClientAuthVerifyPeerCertParsed(cs.PeerCertificates[0])
 		if err != nil {
@@ -643,6 +646,7 @@ func (c *conn) xtlsHandshakeAndAuthenticate(conn net.Conn) {
 		slog.String("ciphersuite", ciphersuite),
 		slog.String("sni", cs.ServerName),
 		slog.Bool("resumed", cs.DidResume),
+		slog.Bool("notlsclientauth", c.noTLSClientAuth),
 		slog.Int("clientcerts", len(cs.PeerCertificates)),
 	}
 	if c.account != nil {
@@ -877,10 +881,10 @@ var cleanClose struct{} // Sentinel value for panic/recover indicating clean clo
 func ServeTLSConn(listenerName string, hostname dns.Domain, conn *tls.Conn, tlsConfig *tls.Config, submission, viaHTTPS bool, maxMsgSize int64, requireTLS bool) {
 	log := mlog.New("smtpserver", nil)
 	resolver := dns.StrictResolver{Log: log.Logger}
-	serve(listenerName, mox.Cid(), hostname, tlsConfig, conn, resolver, submission, true, viaHTTPS, maxMsgSize, true, true, requireTLS, nil, 0)
+	serve(listenerName, mox.Cid(), hostname, tlsConfig, conn, resolver, submission, true, viaHTTPS, true, maxMsgSize, true, true, requireTLS, nil, 0)
 }
 
-func serve(listenerName string, cid int64, hostname dns.Domain, tlsConfig *tls.Config, nc net.Conn, resolver dns.Resolver, submission, xtls, viaHTTPS bool, maxMessageSize int64, requireTLSForAuth, requireTLSForDelivery, requireTLS bool, dnsBLs []dns.Domain, firstTimeSenderDelay time.Duration) {
+func serve(listenerName string, cid int64, hostname dns.Domain, tlsConfig *tls.Config, nc net.Conn, resolver dns.Resolver, submission, xtls, viaHTTPS, noTLSClientAuth bool, maxMessageSize int64, requireTLSForAuth, requireTLSForDelivery, requireTLS bool, dnsBLs []dns.Domain, firstTimeSenderDelay time.Duration) {
 	var localIP, remoteIP net.IP
 	if a, ok := nc.LocalAddr().(*net.TCPAddr); ok {
 		localIP = a.IP
@@ -907,6 +911,7 @@ func serve(listenerName string, cid int64, hostname dns.Domain, tlsConfig *tls.C
 		submission:            submission,
 		tls:                   xtls,
 		viaHTTPS:              viaHTTPS,
+		noTLSClientAuth:       noTLSClientAuth,
 		extRequireTLS:         requireTLS,
 		resolver:              resolver,
 		lastlog:               time.Now(),
@@ -1085,8 +1090,7 @@ func command(c *conn) {
 			panic(err)
 		}
 
-		var serr smtpError
-		if errors.As(err, &serr) {
+		if serr, ok := errors.AsType[smtpError](err); ok {
 			c.xwritecodeline(serr.code, serr.secode, fmt.Sprintf("%s (%s)", serr.errmsg, mox.ReceivedID(c.cid)), serr.err)
 			if serr.printStack {
 				c.log.Errorx("smtp error", serr.err, slog.Int("code", serr.code), slog.String("secode", serr.secode))
@@ -1246,7 +1250,7 @@ func (c *conn) cmdHello(p *parser, ehlo bool) {
 			// No CRAM-MD5: its stored secret signs in like the password itself.
 			mechs = "SCRAM-SHA-256-PLUS SCRAM-SHA-256 SCRAM-SHA-1-PLUS SCRAM-SHA-1 PLAIN LOGIN"
 		}
-		if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
+		if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS && !c.noTLSClientAuth {
 			mechs = "EXTERNAL " + mechs
 		}
 		// The token signs in like a password.
@@ -1866,9 +1870,11 @@ func (c *conn) cmdMail(p *parser) {
 			// ../rfc/4954:704
 			// todo future: should we accept utf-8-addr-xtext if there is no smtputf8, and utf-8 if there is? need to find a spec ../rfc/6533:259
 			p.xtake("=")
-			p.xtake("<")
-			p.xtext()
-			p.xtake(">")
+			if p.take("<") {
+				p.xtake(">")
+			} else {
+				p.xtext()
+			}
 		case "SMTPUTF8":
 			// ../rfc/6531:213
 			c.smtputf8 = true
@@ -2660,11 +2666,7 @@ func xrandomID(n int) string {
 
 func xrandom(n int) []byte {
 	buf := make([]byte, n)
-	x, err := cryptorand.Read(buf)
-	xcheckf(err, "read random")
-	if x != n {
-		xcheckf(errors.New("short random read"), "read random")
-	}
+	cryptorand.Read(buf)
 	return buf
 }
 
@@ -2907,7 +2909,7 @@ func (c *conn) deliver(ctx context.Context, recvHdrFor func(string) string, msgW
 			}
 
 			sig := base64.StdEncoding.EncodeToString(r.Sig.Signature)
-			sig = sig[:12] // Must be at least 8 characters and unique among the signatures.
+			sig = sig[:min(len(sig), 12)] // Must be at least 8 characters and unique among the signatures.
 			props = []message.AuthProp{
 				message.MakeAuthProp("header", "d", r.Sig.Domain.XName(c.msgsmtputf8), true, r.Sig.Domain.ASCIIExtra(c.msgsmtputf8)),
 				message.MakeAuthProp("header", "s", r.Sig.Selector.XName(c.msgsmtputf8), true, r.Sig.Selector.ASCIIExtra(c.msgsmtputf8)),
@@ -3536,7 +3538,19 @@ func (c *conn) deliver(ctx context.Context, recvHdrFor func(string) string, msgW
 
 							mbrej = &nmb
 						}
-						a.d.m.MailboxID = mbrej.ID
+
+						mailbox := a.mailboxDestined
+						if mailbox == "" {
+							mailbox = a.mailbox
+						}
+						var modseq store.ModSeq
+						mbDest, chl, err := a.d.acc.MailboxEnsure(tx, mailbox, true, store.SpecialUse{}, &modseq)
+						if err != nil {
+							return fmt.Errorf("ensuring destined mailbox exists: %v", err)
+						}
+						a.d.m.MailboxDestinedID = mbDest.ID
+						changes = append(changes, chl...)
+
 						if err := a.d.acc.MessageAdd(log, tx, mbrej, a.d.m, dataFile, store.AddOpts{}); err != nil {
 							return fmt.Errorf("delivering spammy mail to rejects mailbox: %v", err)
 						}
@@ -3668,7 +3682,7 @@ func (c *conn) deliver(ctx context.Context, recvHdrFor func(string) string, msgW
 						mailbox = sres.mailboxes[0]
 					}
 				} else {
-					err = a.d.acc.DeliverMailbox(log, a.mailbox, a.d.m, dataFile)
+					err = a.d.acc.DeliverMailbox(log, a.mailbox, a.mailboxDestined, a.d.m, dataFile)
 				}
 				if err != nil {
 					log.Errorx("delivering", err)

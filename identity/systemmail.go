@@ -777,7 +777,7 @@ func (h handler) mailLanguages(log mlog.Log, w http.ResponseWriter, r *http.Requ
 // appAuth checks the app's client authentication for a request on behalf of the
 // app itself, not a person.
 func (h handler) appAuth(log mlog.Log, w http.ResponseWriter, r *http.Request) bool {
-	peer := webauth.RemoteIP(log, h.forwarded, r)
+	peer := webauth.ClientIP(log, h.forwarded, r)
 	if peer == nil {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
 		return false

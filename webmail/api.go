@@ -28,10 +28,10 @@ import (
 
 	_ "embed"
 
-	"github.com/mjl-/bstore"
-	"github.com/mjl-/sherpa"
-	"github.com/mjl-/sherpadoc"
-	"github.com/mjl-/sherpaprom"
+	"xmjl.nl/bstore"
+	"xmjl.nl/sherpa"
+	"xmjl.nl/sherpadoc"
+	"xmjl.nl/sherpaprom"
 
 	"github.com/mjl-/mox/admin"
 	"github.com/mjl-/mox/config"
@@ -99,8 +99,7 @@ func (w Webmail) LoginPrep(ctx context.Context) string {
 	log := reqInfo.Log
 
 	var data [8]byte
-	_, err := cryptorand.Read(data[:])
-	xcheckf(ctx, err, "generate token")
+	cryptorand.Read(data[:])
 	loginToken := base64.RawURLEncoding.EncodeToString(data[:])
 
 	webauth.LoginPrep(ctx, log, "webmail", w.cookiePath, w.isForwarded, reqInfo.Response, reqInfo.Request, loginToken)
@@ -162,6 +161,24 @@ func (Webmail) Request(ctx context.Context, req Request) {
 		xcheckuserf(ctx, errors.New("unknown sseid"), "looking up connection")
 	}
 	sse.Request <- req
+}
+
+// MessageItem returns a MessageItem for a message.
+func (Webmail) MessageItem(ctx context.Context, msgID int64) (mi MessageItem) {
+	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
+	log := reqInfo.Log
+	acc := reqInfo.Account
+
+	xdbread(ctx, acc, func(tx *bstore.Tx) {
+		m := xmessageID(ctx, tx, msgID)
+
+		state := msgState{acc: acc}
+		defer state.clear()
+		var err error
+		mi, err = messageItem(log, m, &state, nil)
+		xcheckf(ctx, err, "parsing message")
+	})
+	return
 }
 
 // ParsedMessage returns enough to render the textual body of a message. It is
@@ -581,11 +598,7 @@ func xrandomID(ctx context.Context, n int) string {
 
 func xrandom(ctx context.Context, n int) []byte {
 	buf := make([]byte, n)
-	x, err := cryptorand.Read(buf)
-	xcheckf(ctx, err, "read random")
-	if x != n {
-		xcheckf(ctx, errors.New("short random read"), "read random")
-	}
+	cryptorand.Read(buf)
 	return buf
 }
 
@@ -1093,7 +1106,7 @@ func (w Webmail) MessageSubmit(ctx context.Context, m SubmitMessage) {
 					err = q.IDs(&msgIDs)
 					xcheckf(ctx, err, "listing messages in thread to archive")
 					if len(msgIDs) > 0 {
-						ids, nchanges := xops.MessageMoveTx(ctx, log, acc, tx, msgIDs, mbArchive, &modseq)
+						ids, nchanges := xops.MessageMoveTx(ctx, log, acc, tx, msgIDs, mbArchive, &modseq, true)
 						newIDs = append(newIDs, ids...)
 						changes = append(changes, nchanges...)
 					}
@@ -1156,12 +1169,12 @@ func (w Webmail) MessageSubmit(ctx context.Context, m SubmitMessage) {
 
 // MessageMove moves messages to another mailbox. If the message is already in
 // the mailbox an error is returned.
-func (Webmail) MessageMove(ctx context.Context, messageIDs []int64, mailboxID int64) {
+func (Webmail) MessageMove(ctx context.Context, messageIDs []int64, mailboxID int64, markSeen bool) {
 	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
 	acc := reqInfo.Account
 	log := reqInfo.Log
 
-	xops.MessageMove(ctx, log, acc, messageIDs, "", mailboxID)
+	xops.MessageMove(ctx, log, acc, messageIDs, "", mailboxID, markSeen)
 }
 
 var xops = webops.XOps{
@@ -1218,7 +1231,7 @@ func (Webmail) MailboxCreate(ctx context.Context, name string) {
 	acc := reqInfo.Account
 
 	var err error
-	name, _, err = store.CheckMailboxName(name, false)
+	name, _, err = config.CheckMailboxName(name, false)
 	xcheckuserf(ctx, err, "checking mailbox name")
 
 	acc.WithWLock(func() {
@@ -1314,7 +1327,7 @@ func (Webmail) MailboxRename(ctx context.Context, mailboxID int64, newName strin
 	// Renaming Inbox is special for IMAP. For IMAP we have to implement it per the
 	// standard. We can just say no.
 	var err error
-	newName, _, err = store.CheckMailboxName(newName, false)
+	newName, _, err = config.CheckMailboxName(newName, false)
 	xcheckuserf(ctx, err, "checking new mailbox name")
 
 	acc.WithWLock(func() {
@@ -1438,15 +1451,16 @@ func addressString(a message.Address, smtputf8 bool) string {
 			continue
 		}
 		// We need to quote.
-		q := `"`
+		var q strings.Builder
+		q.WriteString(`"`)
 		for _, c := range a.Name {
 			if c == '\\' || c == '"' {
-				q += `\`
+				q.WriteString(`\`)
 			}
-			q += string(c)
+			q.WriteString(string(c))
 		}
-		q += `"`
-		name = q
+		q.WriteString(`"`)
+		name = q.String()
 	}
 	return name + " <" + a.User + "@" + host + ">"
 }
@@ -1717,7 +1731,7 @@ func recipientSecurity(ctx context.Context, log mlog.Log, resolver dns.Resolver,
 		defer logPanic(ctx)
 		defer wg.Done()
 
-		_, origNextHopAuthentic, expandedNextHopAuthentic, _, hosts, _, err := smtpclient.GatherDestinations(ctx, log.Logger, resolver, dns.IPDomain{Domain: addr.Domain})
+		_, origNextHopAuthentic, expandedNextHopAuthentic, _, hostPrefs, _, err := smtpclient.GatherDestinations(ctx, log.Logger, resolver, dns.IPDomain{Domain: addr.Domain})
 		if err != nil {
 			rs.DNSSEC = SecurityResultError
 			return
@@ -1734,10 +1748,10 @@ func recipientSecurity(ctx context.Context, log mlog.Log, resolver dns.Resolver,
 		}
 
 		// We're only looking at the first host to deliver to (typically first mx destination).
-		if len(hosts) == 0 || hosts[0].Domain.IsZero() {
+		if len(hostPrefs) == 0 || hostPrefs[0].Host.Domain.IsZero() {
 			return // Should not happen.
 		}
-		host := hosts[0]
+		host := hostPrefs[0].Host
 
 		// Resolve the IPs. Required for DANE to prevent bad DNS servers from causing an
 		// error result instead of no-DANE result.
@@ -2003,9 +2017,7 @@ func (Webmail) RulesetAdd(ctx context.Context, rcptTo string, ruleset config.Rul
 		}
 
 		nd := map[string]config.Destination{}
-		for addr, d := range acc.Destinations {
-			nd[addr] = d
-		}
+		maps.Copy(nd, acc.Destinations)
 		dest.Rulesets = append(slices.Clone(dest.Rulesets), ruleset)
 		nd[rcptTo] = dest
 		acc.Destinations = nd
@@ -2023,9 +2035,7 @@ func (Webmail) RulesetRemove(ctx context.Context, rcptTo string, ruleset config.
 		}
 
 		nd := map[string]config.Destination{}
-		for addr, d := range acc.Destinations {
-			nd[addr] = d
-		}
+		maps.Copy(nd, acc.Destinations)
 		var l []config.Ruleset
 		skipped := 0
 		for _, rs := range dest.Rulesets {

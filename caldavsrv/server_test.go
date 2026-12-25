@@ -156,12 +156,12 @@ func TestServer(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(body, "supported-calendar-component") {
 		t.Fatalf("mkcalendar for tasks: %d %s", code, body)
 	}
-	if cals, err := client.FindCalendars(ctxbg, home); err != nil || len(cals) != 1 {
+	if cals, err = client.FindCalendars(ctxbg, home); err != nil || len(cals) != 1 {
 		t.Fatalf("calendars after refused task list: %+v %v", cals, err)
 	}
 
 	// Another account's resources don't exist for mjl.
-	if code, _ := do("PROPFIND", "/dav/cal/other/calendars/", "mjl@mox.example", "", map[string]string{"Depth": "0"}); code != http.StatusNotFound {
+	if code, _ = do("PROPFIND", "/dav/cal/other/calendars/", "mjl@mox.example", "", map[string]string{"Depth": "0"}); code != http.StatusNotFound {
 		t.Fatalf("other account's home: status %d, want 404", code)
 	}
 

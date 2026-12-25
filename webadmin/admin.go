@@ -42,10 +42,10 @@ import (
 
 	"github.com/mjl-/adns"
 
-	"github.com/mjl-/bstore"
-	"github.com/mjl-/sherpa"
-	"github.com/mjl-/sherpadoc"
-	"github.com/mjl-/sherpaprom"
+	"xmjl.nl/bstore"
+	"xmjl.nl/sherpa"
+	"xmjl.nl/sherpadoc"
+	"xmjl.nl/sherpaprom"
 
 	"github.com/mjl-/mox/admin"
 	"github.com/mjl-/mox/config"
@@ -258,8 +258,7 @@ func (w Admin) LoginPrep(ctx context.Context) string {
 	reqInfo := ctx.Value(requestInfoCtxKey).(requestInfo)
 
 	var data [8]byte
-	_, err := cryptorand.Read(data[:])
-	xcheckf(ctx, err, "generate token")
+	cryptorand.Read(data[:])
 	loginToken := base64.RawURLEncoding.EncodeToString(data[:])
 
 	webauth.LoginPrep(ctx, log, "webadmin", w.cookiePath, w.isForwarded, reqInfo.Response, reqInfo.Request, loginToken)
@@ -488,12 +487,7 @@ func checkDomain(ctx context.Context, resolver dns.Resolver, dialer *net.Dialer,
 
 	listenIPs := xlistenIPs(ctx, true)
 	isListenIP := func(ip net.IP) bool {
-		for _, lip := range listenIPs {
-			if ip.Equal(lip) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(listenIPs, ip.Equal)
 	}
 
 	addf := func(l *[]string, format string, args ...any) {
@@ -948,16 +942,17 @@ EOF
 		}
 		records := slices.Sorted(maps.Keys(daneRecords(public)))
 		if len(records) > 0 {
-			instr := "Ensure the DNS records below exist. These records are for the whole machine, not per domain, so create them only once. Make sure DNSSEC is enabled, otherwise the records have no effect. The records indicate that a remote mail server trying to deliver email with SMTP (TCP port 25) must verify the TLS certificate with DANE-EE (3), based on the certificate public key (\"SPKI\", 1) that is SHA2-256-hashed (1) to the hexadecimal hash. DANE-EE verification means only the certificate or public key is verified, not whether the certificate is signed by a (centralized) certificate authority (CA), is expired, or matches the host name.\n\n"
+			var instr strings.Builder
+			instr.WriteString("Ensure the DNS records below exist. These records are for the whole machine, not per domain, so create them only once. Make sure DNSSEC is enabled, otherwise the records have no effect. The records indicate that a remote mail server trying to deliver email with SMTP (TCP port 25) must verify the TLS certificate with DANE-EE (3), based on the certificate public key (\"SPKI\", 1) that is SHA2-256-hashed (1) to the hexadecimal hash. DANE-EE verification means only the certificate or public key is verified, not whether the certificate is signed by a (centralized) certificate authority (CA), is expired, or matches the host name.\n\n")
 			for _, r := range records {
-				instr += fmt.Sprintf("\t_25._tcp.%s. TLSA %s\n", pubDom.ASCII, r)
+				instr.WriteString(fmt.Sprintf("\t_25._tcp.%s. TLSA %s\n", pubDom.ASCII, r))
 			}
-			addf(&r.DANE.Instructions, "%s", instr)
+			addf(&r.DANE.Instructions, "%s", instr.String())
 		} else {
 			addf(&r.DANE.Warnings, "DANE not configured: no static TLS host keys.")
 
-			instr := "Add static TLS keys for use with DANE to mox.conf under: Listeners, public, TLS, HostPrivateKeyFiles.\n\nIf automatic TLS certificate management with ACME is configured, run \"mox config ensureacmehostprivatekeys\" to generate static TLS keys and to print a snippet for \"HostPrivateKeyFiles\" for inclusion in mox.conf.\n\nIf TLS keys and certificates are managed externally, configure the TLS keys manually under \"HostPrivateKeyFiles\" in mox.conf, and make sure new TLS keys are not generated for each new certificate (look for an option to \"reuse private keys\" when doing ACME). Important: Before using new TLS keys, corresponding new DANE (TLSA) DNS records must be published (taking TTL into account to let the previous records expire). Using new TLS keys without updating DANE (TLSA) DNS records will cause DANE verification failures, breaking incoming deliveries.\n\nWith \"HostPrivateKeyFiles\" configured, DNS records for DANE based on those TLS keys will be suggested, and future DNS checks will look for those DNS records. Once those DNS records are published, DANE is active for all domains with an MX record pointing to the host."
-			addf(&r.DANE.Instructions, "%s", instr)
+			const instr = "Add static TLS keys for use with DANE to mox.conf under: Listeners, public, TLS, HostPrivateKeyFiles.\n\nIf automatic TLS certificate management with ACME is configured, run \"mox config ensureacmehostprivatekeys\" to generate static TLS keys and to print a snippet for \"HostPrivateKeyFiles\" for inclusion in mox.conf.\n\nIf TLS keys and certificates are managed externally, configure the TLS keys manually under \"HostPrivateKeyFiles\" in mox.conf, and make sure new TLS keys are not generated for each new certificate (look for an option to \"reuse private keys\" when doing ACME). Important: Before using new TLS keys, corresponding new DANE (TLSA) DNS records must be published (taking TTL into account to let the previous records expire). Using new TLS keys without updating DANE (TLSA) DNS records will cause DANE verification failures, breaking incoming deliveries.\n\nWith \"HostPrivateKeyFiles\" configured, DNS records for DANE based on those TLS keys will be suggested, and future DNS checks will look for those DNS records. Once those DNS records are published, DANE is active for all domains with an MX record pointing to the host."
+			addf(&r.DANE.Instructions, instr)
 		}
 	}()
 
@@ -1395,7 +1390,10 @@ When enabling MTA-STS, or updating a policy, always update the policy first (thr
 		type srvReq struct {
 			name string
 			port uint16
-			host string
+			// First entry is host we suggest and prefer, but we won't complain if the current
+			// value is one of the later values, to account for historic values we suggested
+			// that aren't wrong and we don't want to bother admins with.
+			host []string
 			srvs []*net.SRV
 			err  error
 		}
@@ -1411,24 +1409,30 @@ When enabling MTA-STS, or updating a policy, always update the policy first (thr
 				imaps = true
 			}
 		}
-		srvhost := func(ok bool) string {
-			if ok {
-				return mox.Conf.Static.HostnameDomain.ASCII + "."
+		srvhost := func(ok bool) []string {
+			if !ok {
+				return []string{"."}
 			}
-			return "."
+			if domConf.ClientSettingsDomain != "" {
+				return []string{
+					domConf.ClientSettingsDNSDomain.ASCII + ".",
+					mox.Conf.Static.HostnameDomain.ASCII + ".",
+				}
+			}
+			return []string{mox.Conf.Static.HostnameDomain.ASCII + "."}
 		}
 		var reqs = []srvReq{
 			{name: "_submissions", port: 465, host: srvhost(submissions)},
 			{name: "_submission", port: 587, host: srvhost(!submissions)},
 			{name: "_imaps", port: 993, host: srvhost(imaps)},
 			{name: "_imap", port: 143, host: srvhost(!imaps)},
-			{name: "_pop3", port: 110, host: "."},
-			{name: "_pop3s", port: 995, host: "."},
+			{name: "_pop3", port: 110, host: []string{"."}},
+			{name: "_pop3s", port: 995, host: []string{"."}},
 		}
 		// Host "." indicates the service is not available. We suggested in the DNS records
 		// that the port be set to 0, so check for that. ../rfc/6186:242
 		for i := range reqs {
-			if reqs[i].host == "." {
+			if reqs[i].host[0] == "." {
 				reqs[i].port = 0
 			}
 		}
@@ -1442,33 +1446,41 @@ When enabling MTA-STS, or updating a policy, always update the policy first (thr
 		}
 		srvwg.Wait()
 
-		instr := "Ensure DNS records like the following exist:\n\n"
+		var instr strings.Builder
+		instr.WriteString("Ensure DNS records like the following exist:\n\n")
 		r.SRVConf.SRVs = map[string][]net.SRV{}
 		for _, req := range reqs {
 			name := req.name + "._tcp." + domain.ASCII
 			weight := 1
-			if req.host == "." {
+			if req.host[0] == "." {
 				weight = 0
 			}
-			instr += fmt.Sprintf("\t%s._tcp.%-*s SRV 0 %d %d %s\n", req.name, len("_submissions")-len(req.name)+len(domain.ASCII+"."), domain.ASCII+".", weight, req.port, req.host)
+			instr.WriteString(fmt.Sprintf("\t%s._tcp.%-*s SRV 0 %d %d %s\n", req.name, len("_submissions")-len(req.name)+len(domain.ASCII+"."), domain.ASCII+".", weight, req.port, req.host[0]))
 			r.SRVConf.SRVs[req.name] = unptr(req.srvs)
 			if req.err != nil {
 				addf(&r.SRVConf.Errors, "Looking up SRV record %q: %s", name, req.err)
 			} else if len(req.srvs) == 0 {
-				if req.host == "." {
+				if req.host[0] == "." {
 					addf(&r.SRVConf.Warnings, "Missing optional SRV record %q", name)
 				} else {
 					addf(&r.SRVConf.Errors, "Missing SRV record %q", name)
 				}
-			} else if len(req.srvs) != 1 || req.srvs[0].Target != req.host || req.srvs[0].Port != req.port {
+			} else if len(req.srvs) != 1 || !slices.Contains(req.host, req.srvs[0].Target) || req.srvs[0].Port != req.port {
 				var srvs []string
 				for _, srv := range req.srvs {
 					srvs = append(srvs, fmt.Sprintf("%d %d %d %s", srv.Priority, srv.Weight, srv.Port, srv.Target))
 				}
-				addf(&r.SRVConf.Errors, "Unexpected SRV record(s) for %q: %s", name, strings.Join(srvs, ", "))
+				msg := fmt.Sprintf("Unexpected SRV record(s) for %q: %s", name, strings.Join(srvs, ", "))
+				// If only port is different (non-zero), don't raise an error, just a warning is
+				// fine.
+				if req.host[0] == "." && len(req.srvs) == 1 && req.srvs[0].Target == "." {
+					addf(&r.SRVConf.Warnings, "%s", msg)
+				} else {
+					addf(&r.SRVConf.Errors, "%s", msg)
+				}
 			}
 		}
-		addf(&r.SRVConf.Instructions, "%s", instr)
+		addf(&r.SRVConf.Instructions, "%s", instr.String())
 	}()
 
 	// Autoconf
@@ -1903,7 +1915,7 @@ func dnsblsStatus(ctx context.Context, log mlog.Log, resolver dns.Resolver) (res
 func (Admin) MonitorDNSBLsSave(ctx context.Context, text string) {
 	var zones []dns.Domain
 	publicZones := mox.Conf.Static.Listeners["public"].SMTP.DNSBLZones
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -2055,6 +2067,14 @@ func (Admin) AccountSettingsSave(ctx context.Context, accountName string, maxOut
 		acc.NoCustomPassword = noCustomPassword
 	})
 	xcheckf(ctx, err, "saving account settings")
+}
+
+// AccountWebhookPolicySave saves the webhook request policy for an account.
+func (Admin) AccountWebhookPolicySave(ctx context.Context, accountName string, requestPolicy *config.RequestPolicy) {
+	err := admin.AccountSave(ctx, accountName, func(acc *config.Account) {
+		acc.WebhookPolicy = requestPolicy
+	})
+	xcheckf(ctx, err, "saving account webhook policy")
 }
 
 // AccountLoginDisabledSave saves the LoginDisabled field of an account.
@@ -2510,10 +2530,14 @@ func (Admin) QueueHoldRuleList(ctx context.Context) []queue.HoldRule {
 // matching the hold rule will be marked "on hold".
 func (Admin) QueueHoldRuleAdd(ctx context.Context, hr queue.HoldRule) queue.HoldRule {
 	var err error
-	hr.SenderDomain, err = dns.ParseDomain(hr.SenderDomainStr)
-	xcheckuserf(ctx, err, "parsing sender domain %q", hr.SenderDomainStr)
-	hr.RecipientDomain, err = dns.ParseDomain(hr.RecipientDomainStr)
-	xcheckuserf(ctx, err, "parsing recipient domain %q", hr.RecipientDomainStr)
+	if hr.SenderDomainStr != "" {
+		hr.SenderDomain, err = dns.ParseDomain(hr.SenderDomainStr)
+		xcheckuserf(ctx, err, "parsing sender domain %q", hr.SenderDomainStr)
+	}
+	if hr.RecipientDomainStr != "" {
+		hr.RecipientDomain, err = dns.ParseDomain(hr.RecipientDomainStr)
+		xcheckuserf(ctx, err, "parsing recipient domain %q", hr.RecipientDomainStr)
+	}
 
 	log := pkglog.WithContext(ctx)
 	hr, err = queue.HoldRuleAdd(ctx, log, hr)

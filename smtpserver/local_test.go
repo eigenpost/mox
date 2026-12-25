@@ -37,7 +37,7 @@ func TestLocalSecrets(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			serve("test", cid, dns.Domain{ASCII: "mox.example"}, nil, serverConn, ts.resolver, true, false, false, 100<<20, requireTLS, false, false, nil, 0)
+			serve("test", cid, dns.Domain{ASCII: "mox.example"}, nil, serverConn, ts.resolver, true, false, false, false, 100<<20, requireTLS, false, false, nil, 0)
 		}()
 		defer func() {
 			conn.Close()

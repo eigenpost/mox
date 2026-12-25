@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mjl-/bstore"
-	"github.com/mjl-/sherpa"
+	"xmjl.nl/bstore"
+	"xmjl.nl/sherpa"
 
 	"github.com/mjl-/mox/dns"
 	"github.com/mjl-/mox/message"
@@ -215,6 +215,7 @@ type EventStart struct {
 	DomainAddressConfigs map[string]DomainAddressConfig // ASCII domain to address config.
 	MailboxName          string
 	Mailboxes            []store.Mailbox
+	Introbox             string
 	RejectsMailbox       string
 	Settings             store.Settings
 	AccountPath          string // If nonempty, the path on same host to webaccount interface.
@@ -438,10 +439,9 @@ var sseTokens = ssetokens{
 // xgenerate creates and saves a new token. It ensures no more than 10 tokens
 // per account exist, removing old ones if needed.
 func (x *ssetokens) xgenerate(ctx context.Context, accName, address string, sessionToken store.SessionToken) string {
-	buf := make([]byte, 16)
-	_, err := cryptrand.Read(buf)
-	xcheckf(ctx, err, "generating token")
-	st := ssetoken{base64.RawURLEncoding.EncodeToString(buf), accName, address, sessionToken, time.Now().Add(time.Minute)}
+	var buf [16]byte
+	cryptrand.Read(buf[:])
+	st := ssetoken{base64.RawURLEncoding.EncodeToString(buf[:]), accName, address, sessionToken, time.Now().Add(time.Minute)}
 
 	x.Lock()
 	defer x.Unlock()
@@ -765,7 +765,19 @@ func serveEvents(ctx context.Context, log mlog.Log, accountPath string, w http.R
 	}
 
 	// Write first event, allowing client to fill its UI with mailboxes.
-	start := EventStart{sse.ID, loginAddress, addresses, domainAddressConfigs, mailbox.Name, mbl, accConf.RejectsMailbox, settings, accountPath, moxvar.Version}
+	start := EventStart{
+		SSEID:                sse.ID,
+		LoginAddress:         loginAddress,
+		Addresses:            addresses,
+		DomainAddressConfigs: domainAddressConfigs,
+		MailboxName:          mailbox.Name,
+		Mailboxes:            mbl,
+		Introbox:             accConf.Introbox,
+		RejectsMailbox:       accConf.RejectsMailbox,
+		Settings:             settings,
+		AccountPath:          accountPath,
+		Version:              moxvar.Version,
+	}
 	writer.xsendEvent(ctx, log, "start", start)
 
 	// The goroutine doing the querying will send messages on these channels, which
@@ -991,7 +1003,7 @@ func serveEvents(ctx context.Context, log mlog.Log, accountPath string, w http.R
 
 		select {
 		case <-mox.Shutdown.Done():
-			writer.xsendEvent(ctx, log, "fatalErr", "server is shutting down")
+			writer.xsendEvent(ctx, log, "serverShutdown", "server is shutting down")
 			// Work around go vet, it doesn't see defer cancelDrain.
 			if reqctxcancel != nil {
 				reqctxcancel()

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 
@@ -574,8 +574,9 @@ func (a *authenticator) authData(rpID string, attested bool) []byte {
 		buf = append(buf, make([]byte, 16)...) // AAGUID
 		buf = binary.BigEndian.AppendUint16(buf, uint16(len(a.credID)))
 		buf = append(buf, a.credID...)
-		x := a.key.PublicKey.X.FillBytes(make([]byte, 32))
-		y := a.key.PublicKey.Y.FillBytes(make([]byte, 32))
+		point, err := a.key.PublicKey.Bytes() // Uncompressed: 4, X, Y.
+		tcheck(a.t, err, "public key")
+		x, y := point[1:33], point[33:]
 		cose, err := webauthncbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: x, -3: y})
 		tcheck(a.t, err, "cose key")
 		buf = append(buf, cose...)
@@ -779,12 +780,12 @@ func TestPasskey(t *testing.T) {
 
 	// A passkey alone, no password: the account is the passkey's.
 	passkeyOptions := func() tresponse {
-		r := c.post("/identity/token", "grant_type", "passkey_options", "rp_id", "example.org", "origin", testOrigin)
-		expectStatus(t, r, http.StatusOK)
-		if pk := options(t, r.body["options"]); pk["allowCredentials"] != nil || pk["userVerification"] != "required" {
+		resp := c.post("/identity/token", "grant_type", "passkey_options", "rp_id", "example.org", "origin", testOrigin)
+		expectStatus(t, resp, http.StatusOK)
+		if pk := options(t, resp.body["options"]); pk["allowCredentials"] != nil || pk["userVerification"] != "required" {
 			t.Fatalf("discoverable options %v", pk)
 		}
-		return r
+		return resp
 	}
 	passkey := func(r tresponse, assertion, origin string) tresponse {
 		return c.post("/identity/token", "grant_type", "passkey", "passkey_token", r.str("passkey_token"), "assertion", assertion, "origin", origin, "user_agent", "Safari")
@@ -896,7 +897,7 @@ func TestRequiredDomain(t *testing.T) {
 	expectStatus(t, c.post("/identity/factors/list", "access_token", access), http.StatusOK)
 	// Refreshing keeps it a setup token.
 	r = c.post("/identity/token", "grant_type", "refresh_token", "refresh_token", refresh)
-	if claims := tokenClaims(t, r); !claims.Setup {
+	if claims = tokenClaims(t, r); !claims.Setup {
 		t.Fatalf("refreshed token not setup")
 	}
 	refresh = r.str("refresh_token")

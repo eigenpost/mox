@@ -54,8 +54,7 @@ func (p *parser) recover(rerr *error) {
 	if !ok {
 		panic(x)
 	}
-	var xerr Error
-	if errors.As(err, &xerr) {
+	if _, ok := errors.AsType[Error](err); ok {
 		*rerr = err
 		return
 	}
@@ -152,7 +151,7 @@ func (p *parser) xvalue() string {
 				p.xerrorf("invalid empty value")
 			}
 			r := p.s[p.o : p.o+o]
-			p.o = o
+			p.o += o
 			return r
 		}
 	}

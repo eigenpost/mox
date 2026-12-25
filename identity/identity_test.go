@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mjl-/bstore"
 	"golang.org/x/crypto/bcrypt"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/mlog"
@@ -583,21 +583,21 @@ func TestHTTP(t *testing.T) {
 	bobSID := r.body["session_id"].(string)
 
 	// Revoke: only own sessions, idempotent.
-	if r := do("POST", "/identity/revoke", "other", otherSecret, url.Values{"session_id": {bobSID}}); r.status != http.StatusNoContent {
+	if r = do("POST", "/identity/revoke", "other", otherSecret, url.Values{"session_id": {bobSID}}); r.status != http.StatusNoContent {
 		t.Fatalf("revoke by other client: %d", r.status)
 	}
 	if store.IdentitySessionEnded(bobSID) {
 		t.Fatalf("other client ended session")
 	}
 	for range 2 {
-		if r := do("POST", "/identity/revoke", "webmail", testSecret, url.Values{"session_id": {bobSID}}); r.status != http.StatusNoContent {
+		if r = do("POST", "/identity/revoke", "webmail", testSecret, url.Values{"session_id": {bobSID}}); r.status != http.StatusNoContent {
 			t.Fatalf("revoke: %d", r.status)
 		}
 	}
 	if !store.IdentitySessionEnded(bobSID) {
 		t.Fatalf("revoke did not end session")
 	}
-	if r := do("POST", "/identity/revoke", "webmail", testSecret, url.Values{"session_id": {"unknown"}}); r.status != http.StatusNoContent {
+	if r = do("POST", "/identity/revoke", "webmail", testSecret, url.Values{"session_id": {"unknown"}}); r.status != http.StatusNoContent {
 		t.Fatalf("revoke unknown: %d", r.status)
 	}
 	expectError(do("POST", "/identity/revoke", "webmail", testSecret, url.Values{}), http.StatusBadRequest, "invalid_request", "")

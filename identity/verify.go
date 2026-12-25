@@ -95,7 +95,7 @@ func (h handler) verify(log mlog.Log, w http.ResponseWriter, r *http.Request, cl
 		return
 	}
 
-	peer := webauth.RemoteIP(log, h.forwarded, r)
+	peer := webauth.ClientIP(log, h.forwarded, r)
 	if peer == nil {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
 		return

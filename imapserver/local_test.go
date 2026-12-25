@@ -35,7 +35,7 @@ func TestLocalSecrets(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			serve("test", cid, nil, serverConn, false, allowed, false, "")
+			serve("test", cid, nil, serverConn, false, false, allowed, false, "")
 		}()
 		defer func() {
 			conn.Close()

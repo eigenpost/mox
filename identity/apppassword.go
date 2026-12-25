@@ -45,7 +45,7 @@ func appPasswordJSON(ap store.AppPasswordInfo) appPassword {
 // account. Only an app's own tokens are accepted: a token that leaked from another
 // app can't be used. It writes the error response if it fails.
 func (h handler) personToken(log mlog.Log, w http.ResponseWriter, r *http.Request) (clientID string, rt Token, ok bool) {
-	peer := webauth.RemoteIP(log, h.forwarded, r)
+	peer := webauth.ClientIP(log, h.forwarded, r)
 	if peer == nil {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
 		return "", Token{}, false
@@ -177,7 +177,7 @@ func sessionDevice(ctx context.Context, t Token) string {
 }
 
 func requestAddress(log mlog.Log, forwarded bool, r *http.Request) string {
-	peer := webauth.RemoteIP(log, forwarded, r)
+	peer := webauth.ClientIP(log, forwarded, r)
 	if peer == nil {
 		return ""
 	}

@@ -229,7 +229,7 @@ func parseForm(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (h handler) token(log mlog.Log, w http.ResponseWriter, r *http.Request) {
-	peer := webauth.RemoteIP(log, h.forwarded, r)
+	peer := webauth.ClientIP(log, h.forwarded, r)
 	if peer == nil {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
 		return
@@ -276,7 +276,7 @@ func grantReason(err error) string {
 }
 
 func (h handler) revoke(log mlog.Log, w http.ResponseWriter, r *http.Request) {
-	peer := webauth.RemoteIP(log, h.forwarded, r)
+	peer := webauth.ClientIP(log, h.forwarded, r)
 	if peer == nil {
 		http.Error(w, "500 - internal server error - cannot find remote ip", http.StatusInternalServerError)
 		return

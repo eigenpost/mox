@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 )
 
 // Calendar is a calendar of an account, served over CalDAV. Its objects are
@@ -292,7 +292,7 @@ func CalendarObjectDelete(tx *bstore.Tx, calendarID int64, href string) error {
 // returns ErrCalendarSyncToken when changes from modseq are no longer kept.
 func CalendarChanges(tx *bstore.Tx, calendarID int64, modseq int64) (changed, deleted []CalendarObject, current int64, err error) {
 	c := Calendar{ID: calendarID}
-	if err := tx.Get(&c); err == bstore.ErrAbsent {
+	if err = tx.Get(&c); err == bstore.ErrAbsent {
 		return nil, nil, 0, ErrCalendarNotFound
 	} else if err != nil {
 		return nil, nil, 0, err

@@ -130,11 +130,11 @@ func TestServer(t *testing.T) {
 		t.Fatalf("uid conflict: %d %s", code, body)
 	}
 	// A card without UID is refused.
-	if code, _ := do("PUT", book+"nouid.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Nobody\r\nEND:VCARD\r\n", map[string]string{"Content-Type": "text/vcard"}); code != http.StatusConflict {
+	if code, _ = do("PUT", book+"nouid.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Nobody\r\nEND:VCARD\r\n", map[string]string{"Content-Type": "text/vcard"}); code != http.StatusConflict {
 		t.Fatalf("no uid: status %d, want 409", code)
 	}
 	// If-None-Match: * refuses to overwrite, as the webmail's move uses it.
-	if code, _ := do("PUT", book+"alice.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:uid-alice\r\nFN:Alice\r\nEND:VCARD\r\n", map[string]string{"Content-Type": "text/vcard", "If-None-Match": "*"}); code != http.StatusPreconditionFailed {
+	if code, _ = do("PUT", book+"alice.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:uid-alice\r\nFN:Alice\r\nEND:VCARD\r\n", map[string]string{"Content-Type": "text/vcard", "If-None-Match": "*"}); code != http.StatusPreconditionFailed {
 		t.Fatalf("if-none-match on existing: status %d, want 412", code)
 	}
 
@@ -156,12 +156,12 @@ func TestServer(t *testing.T) {
 	if len(sync.Updated) != 2 || sync.SyncToken == "" {
 		t.Fatalf("first sync: %+v", sync)
 	}
-	if code, _ := do("DELETE", book+"bob.vcf", "", map[string]string{"If-Match": `"stale"`}); code != http.StatusPreconditionFailed {
+	if code, _ = do("DELETE", book+"bob.vcf", "", map[string]string{"If-Match": `"stale"`}); code != http.StatusPreconditionFailed {
 		t.Fatalf("delete with stale etag: status %d, want 412", code)
 	}
 	_, err = client.PutAddressObject(ctxbg, alice.Path, card("uid-alice", "Alice Liddell", "alice@example.org"), &carddav.PutAddressObjectOptions{IfMatch: webdav.ConditionalMatch(`"` + alice.ETag + `"`)})
 	tcheck(t, err, "put with current etag")
-	if code, _ := do("DELETE", book+"bob.vcf", "", nil); code != http.StatusNoContent {
+	if code, _ = do("DELETE", book+"bob.vcf", "", nil); code != http.StatusNoContent {
 		t.Fatalf("delete: status %d", code)
 	}
 	sync2, err := client.SyncCollection(ctxbg, book, &carddav.SyncQuery{SyncToken: sync.SyncToken})

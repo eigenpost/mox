@@ -10,7 +10,7 @@ import (
 	"hash"
 	"time"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/scram"
 )
@@ -107,15 +107,25 @@ func (a *Account) deriveSCRAM(ctx context.Context, secret string) (s1, s256 SCRA
 	if err != nil {
 		return SCRAM{}, SCRAM{}, err
 	}
-	derive := func(h func() hash.Hash, iterations int) SCRAM {
+	derive := func(h func() hash.Hash, iterations int) (SCRAM, error) {
 		s := scramSalt(l, h)
 		if len(s.Salt) == 0 {
 			s = SCRAM{Salt: scram.MakeRandom(), Iterations: iterations}
 		}
-		s.StoredKey, s.ServerKey = scram.Keys(h, scram.SaltPassword(h, secret, s.Salt, s.Iterations))
-		return s
+		salted, err := scram.SaltPassword(h, secret, s.Salt, s.Iterations)
+		if err != nil {
+			return SCRAM{}, fmt.Errorf("salting secret: %w", err)
+		}
+		s.StoredKey, s.ServerKey = scram.Keys(h, salted)
+		return s, nil
 	}
-	return derive(sha1.New, 2*4096), derive(sha256.New, 4096), nil
+	if s1, err = derive(sha1.New, 2*4096); err != nil {
+		return SCRAM{}, SCRAM{}, err
+	}
+	if s256, err = derive(sha256.New, 4096); err != nil {
+		return SCRAM{}, SCRAM{}, err
+	}
+	return s1, s256, nil
 }
 
 // scramStale returns whether the keys of a credential must be derived again

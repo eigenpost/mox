@@ -144,7 +144,7 @@ func TestAppPasswordEndpoints(t *testing.T) {
 	expectError(do("/identity/app-passwords/remove", "webmail", testSecret, form(bob, "id", id)), http.StatusNotFound, "not_found")
 	expectError(do("/identity/app-passwords/remove", "webmail", testSecret, form(alice, "id", "999")), http.StatusNotFound, "not_found")
 	expectError(do("/identity/app-passwords/remove", "webmail", testSecret, form(alice, "id", "x")), http.StatusBadRequest, "invalid_request")
-	if r := do("/identity/app-passwords/remove", "webmail", testSecret, form(alice, "id", id)); r.status != http.StatusNoContent {
+	if r = do("/identity/app-passwords/remove", "webmail", testSecret, form(alice, "id", id)); r.status != http.StatusNoContent {
 		t.Fatalf("remove: %d %v", r.status, r.body)
 	}
 	if _, err := store.AppPasswordCheck(ctxbg, "alice", value, store.AppPasswordMail, ""); err == nil {

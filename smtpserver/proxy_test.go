@@ -52,7 +52,7 @@ func (ts *testserver) proxyConn(data []byte, fn func(conn net.Conn, br *bufio.Re
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		serve("test", ts.cid-2, dns.Domain{ASCII: "mox.example"}, nil, serverConn, ts.resolver, ts.submission, false, false, 100<<20, false, false, false, nil, 0)
+		serve("test", ts.cid-2, dns.Domain{ASCII: "mox.example"}, nil, serverConn, ts.resolver, ts.submission, false, false, false, 100<<20, false, false, false, nil, 0)
 	}()
 	defer func() {
 		clientConn.Close()

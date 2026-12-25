@@ -20,18 +20,18 @@ var (
 )
 
 func charRange(first, last rune) string {
-	r := ""
+	var r strings.Builder
 	c := first
-	r += string(c)
+	r.WriteString(string(c))
 	for c < last {
 		c++
-		r += string(c)
+		r.WriteString(string(c))
 	}
-	return r
+	return r.String()
 }
 
 func charRemove(s, remove string) string {
-	r := ""
+	var r strings.Builder
 next:
 	for _, c := range s {
 		for _, x := range remove {
@@ -39,9 +39,9 @@ next:
 				continue next
 			}
 		}
-		r += string(c)
+		r.WriteString(string(c))
 	}
-	return r
+	return r.String()
 }
 
 type parser struct {
@@ -284,9 +284,7 @@ func (p *parser) xstring() (r string) {
 		esc := false
 		r := ""
 		for i, c := range p.orig[p.o:] {
-			if c == '\\' {
-				esc = true
-			} else if c == '\x00' || c == '\r' || c == '\n' {
+			if c == '\x00' || c == '\r' || c == '\n' {
 				p.xerrorf("invalid nul, cr or lf in string")
 			} else if esc {
 				if c == '\\' || c == '"' {
@@ -295,6 +293,8 @@ func (p *parser) xstring() (r string) {
 				} else {
 					p.xerrorf("invalid escape char %c", c)
 				}
+			} else if c == '\\' {
+				esc = true
 			} else if c == '"' {
 				p.o += i + 1
 				return r

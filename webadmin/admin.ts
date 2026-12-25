@@ -1,4 +1,6 @@
-// Javascript is generated from typescript, do not modify generated javascript because changes will be overwritten.
+/* Javascript is generated from typescript, do not modify generated javascript because changes will be overwritten. */
+import {dom, style, attr, prop, ElemArg} from '../lib'
+import * as api from './api'
 
 // From HTML.
 declare let page: HTMLElement
@@ -149,7 +151,7 @@ const prewrap = (...l: string[]) => dom.span(style({whiteSpace: 'pre-wrap'}), l)
 const green = '#1dea20'
 const yellow = '#ffe400'
 const red = '#ff7443'
-const blue = '#8bc8ff'
+// const blue = '#8bc8ff'
 
 const link = (href: string, anchorOpt?: string) => dom.a(attr.href(href), attr.rel('noopener noreferrer'), anchorOpt || href)
 
@@ -399,7 +401,7 @@ const index = async () => {
 				dom.label(
 					disabled=dom.input(attr.type('checkbox')),
 					' Disabled',
-					attr.title('Disabled domains do fetch new certificates with ACME and do not accept incoming or outgoing messages involving the domain. Accounts and addresses referencing a disabled domain can be created. USeful during/before migrations.'),
+					attr.title('Disabled domains do fetch new certificates with ACME and do not accept incoming or outgoing messages involving the domain. Accounts and addresses referencing a disabled domain can be created. Useful during/before migrations.'),
 				),
 				' ',
 				dom.submitbutton('Add domain', attr.title('Domain will be added and the config reloaded. Add the required DNS records after adding the domain.')),
@@ -477,7 +479,7 @@ const config = async () => {
 const loglevels = async () => {
 	const loglevels = await client.LogLevels()
 
-	const levels = ['error', 'info', 'warn', 'debug', 'trace', 'traceauth', 'tracedata']
+	const levels = ['error', 'warn', 'info', 'debug', 'trace', 'traceauth', 'tracedata']
 
 	let form: HTMLFormElement
 	let fieldset: HTMLFieldSetElement
@@ -872,6 +874,14 @@ const account = async (name: string) => {
 	let firstTimeSenderDelay: HTMLInputElement
 	let noCustomPassword: HTMLInputElement
 
+	let fieldsetWebhookPolicy: HTMLFieldSetElement
+	let webhookPolicyWarning: HTMLElement
+	let webhookPolicyHave: HTMLInputElement
+	let blockNetworks: HTMLTextAreaElement
+	let blockLoopback: HTMLInputElement
+	let blockPrivate: HTMLInputElement
+	let allowNetworks: HTMLTextAreaElement
+
 	let formPassword: HTMLFormElement
 	let fieldsetPassword: HTMLFieldSetElement
 	let password: HTMLInputElement
@@ -1051,6 +1061,69 @@ const account = async (name: string) => {
 				e.preventDefault()
 				await check(fieldsetSettings, (async () => await client.AccountSettingsSave(name, parseInt(maxOutgoingMessagesPerDay.value) || 0, parseInt(maxFirstTimeRecipientsPerDay.value) || 0, xparseSize(quotaMessageSize.value), firstTimeSenderDelay.checked, noCustomPassword.checked))())
 			},
+		),
+		dom.br(),
+		dom.h2('Webhook request policy', attr.title('Policy for outgoing connections for webhooks for this account. For blocking access to internal networks. If no policy is set, all outgoing connections are allowed. Requests to link-local and multicast IPs are always blocked.')),
+		webhookPolicyWarning=dom.p(config?.WebhookPolicy ? style({display: 'none'}) : [], inlineBox(yellow, 'Warning: Without a webhook request policy, webhooks can connect to private/loopback IPs. Consider enabling a policy.')),
+		dom.form(
+			async function submit(e: SubmitEvent) {
+				e.stopPropagation()
+				e.preventDefault()
+				let reqPol: api.RequestPolicy | null = null
+				if (webhookPolicyHave.checked) {
+					reqPol = {
+						BlockLoopback: blockLoopback.checked,
+						BlockPrivate: blockPrivate.checked,
+						BlockNetworks: blockNetworks.value.split('\n').map(s => s.trim()).filter(s => s),
+						AllowNetworks: allowNetworks.value.split('\n').map(s => s.trim()).filter(s => s),
+					}
+				}
+				await check(fieldsetWebhookPolicy, client.AccountWebhookPolicySave(name, reqPol))
+				window.location.reload() // todo: update account and rerender.
+			},
+			dom.label(
+				style({display: 'inline-block', verticalAlign: 'top'}),
+				webhookPolicyHave=dom.input(attr.type('checkbox'), config?.WebhookPolicy ? attr.checked('') : [], function change() {
+					fieldsetWebhookPolicy.disabled = !webhookPolicyHave.checked
+					webhookPolicyWarning.style.display = webhookPolicyHave.checked ? 'none' : ''
+				}),
+				' ',
+				dom.span('Enable webhook request policy'),
+			),
+			' ',
+			fieldsetWebhookPolicy=dom.fieldset(
+				style({display: 'inline'}),
+				config?.WebhookPolicy ? [] : attr.disabled(''),
+				dom.label(
+					style({display: 'inline-block', verticalAlign: 'top'}),
+					blockLoopback=dom.input(attr.type('checkbox'), config?.WebhookPolicy?.BlockLoopback ? attr.checked('') : []),
+					' ',
+					dom.span('Block loopback IPs', attr.title('If set, requests to loopback IP networks are blocked: 127.0.0.0/8, ::1.')),
+				), ' ',
+				dom.label(
+					style({display: 'inline-block', verticalAlign: 'top'}),
+					blockPrivate=dom.input(attr.type('checkbox'), config?.WebhookPolicy?.BlockPrivate ? attr.checked('') : []),
+					' ',
+					dom.span('Block private IPs', attr.title('If set, requests to internal IP networks are blocked: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, and fc00::/7.')),
+				), ' ',
+				dom.label(
+					style({display: 'inline-block', verticalAlign: 'top'}),
+					dom.span('Block networks', attr.title('One network per line. Requests to IPs matching these networks are blocked. Example: 127.0.0.1/8.')),
+					dom.br(),
+					blockNetworks=dom.textarea((config?.WebhookPolicy?.BlockNetworks || []).join('\n'), attr.rows(''+Math.max(3, 1+(config?.WebhookPolicy?.BlockNetworks || []).length))),
+				), ' ',
+				dom.label(
+					style({display: 'inline-block', verticalAlign: 'top'}),
+					dom.span('Allow networks', attr.title('One network per line. If non-empty, only requests to IPs matching these networks are allowed, and all others are blocked. If an IP address also matches a block rule, it is still blocked. Example: 192.168.0.0/16.')),
+					dom.br(),
+					allowNetworks=dom.textarea((config?.WebhookPolicy?.AllowNetworks || []).join('\n'), attr.rows(''+Math.max(3, 1+(config?.WebhookPolicy?.AllowNetworks || []).length))),
+				),
+			),
+			dom.div(
+				style({marginTop: '1ex'}),
+				dom.submitbutton('Save'),
+			),
+
 		),
 		dom.br(),
 		dom.h2('Set new password'),
@@ -4760,6 +4833,7 @@ const webserver = async () => {
 	let handlerRows: HandlerRow[] = []
 	let handlersTbody: HTMLElement
 	let nohandler: HTMLElement
+	let moveButtonsVisible = false
 
 	type WebStaticView = {
 		root: HTMLElement
@@ -5155,7 +5229,7 @@ const webserver = async () => {
 					' ',
 					// We show/hide the buttons to move when clicking the Move button.
 					moveButtons=dom.span(
-						style({display: 'none'}),
+						style({display: moveButtonsVisible ? '' : 'none'}),
 						dom.clickbutton('↑↑', attr.title('Move to top.'), function click() {
 							const index = handlerRows.findIndex(r => r === row)
 							if (index > 0) {
@@ -5266,8 +5340,9 @@ const webserver = async () => {
 			}),
 			' ',
 			dom.clickbutton('Move', function click() {
+				moveButtonsVisible = !moveButtonsVisible
 				for(const row of handlerRows) {
-					row.moveButtons.style.display = row.moveButtons.style.display === 'none' ? '' : 'none'
+					row.moveButtons.style.display = moveButtonsVisible ? '' : 'none'
 				}
 			}),
 		]

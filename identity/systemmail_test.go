@@ -136,7 +136,7 @@ func TestSystemMailEndpoint(t *testing.T) {
 	if !strings.HasPrefix(r.str("text"), "Testnachricht") || !strings.Contains(r.str("html"), ">Example</td>") {
 		t.Fatalf("alice's preview %v", r.body)
 	}
-	if r := post("/identity/system-mail", map[string]any{"kind": "test", "account": "bob@example.org", "preview": true}); !strings.Contains(r.str("html"), ">Bob Co</td>") || !strings.Contains(r.str("html"), `lang="en"`) {
+	if r = post("/identity/system-mail", map[string]any{"kind": "test", "account": "bob@example.org", "preview": true}); !strings.Contains(r.str("html"), ">Bob Co</td>") || !strings.Contains(r.str("html"), `lang="en"`) {
 		t.Fatalf("bob's preview %v", r.body)
 	}
 	// The language and look asked for win.

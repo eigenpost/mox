@@ -2,6 +2,7 @@ package mox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -36,7 +38,7 @@ import (
 
 	"github.com/mjl-/autocert"
 
-	"github.com/mjl-/sconf"
+	"xmjl.nl/sconf"
 
 	"github.com/mjl-/mox/autotls"
 	"github.com/mjl-/mox/config"
@@ -133,9 +135,7 @@ func (c *Config) LogLevelRemove(log mlog.Log, pkg string) {
 // must be called with log lock held.
 func (c *Config) copyLogLevels() map[string]slog.Level {
 	m := map[string]slog.Level{}
-	for pkg, level := range c.Log {
-		m[pkg] = level
-	}
+	maps.Copy(m, c.Log)
 	return m
 }
 
@@ -266,6 +266,9 @@ func (c *Config) DomainConfigs() (doms []config.Domain) {
 			doms = append(doms, d)
 		}
 	})
+	slices.SortFunc(doms, func(a, b config.Domain) int {
+		return cmp.Compare(a.Domain.Name(), b.Domain.Name())
+	})
 	return
 }
 
@@ -311,13 +314,18 @@ func (c *Config) IsClientSettingsDomain(d dns.Domain) (is bool) {
 }
 
 func (c *Config) allowACMEHosts(log mlog.Log, checkACMEHosts bool) {
+	managerHosts := map[*autotls.Manager]map[dns.Domain]struct{}{}
+
 	for _, l := range c.Static.Listeners {
 		if l.TLS == nil || l.TLS.ACME == "" {
 			continue
 		}
 
 		m := c.Static.ACME[l.TLS.ACME].Manager
-		hostnames := map[dns.Domain]struct{}{}
+		if managerHosts[m] == nil {
+			managerHosts[m] = map[dns.Domain]struct{}{}
+		}
+		hostnames := managerHosts[m]
 
 		hostnames[c.Static.HostnameDomain] = struct{}{}
 		if l.HostnameDomain.ASCII != "" {
@@ -368,14 +376,18 @@ func (c *Config) allowACMEHosts(log mlog.Log, checkACMEHosts bool) {
 			}
 		}
 
-		public := c.Static.Listeners["public"]
-		ips := public.IPs
-		if len(public.NATIPs) > 0 {
-			ips = public.NATIPs
-		}
-		if public.IPsNATed {
-			ips = nil
-		}
+	}
+
+	public := c.Static.Listeners["public"]
+	ips := public.IPs
+	if len(public.NATIPs) > 0 {
+		ips = public.NATIPs
+	}
+	if public.IPsNATed {
+		ips = nil
+	}
+
+	for m, hostnames := range managerHosts {
 		m.SetAllowedHostnames(log, dns.StrictResolver{Pkg: "autotls", Log: log.Logger}, hostnames, ips, checkACMEHosts)
 	}
 }
@@ -385,7 +397,7 @@ func (c *Config) allowACMEHosts(log mlog.Log, checkACMEHosts bool) {
 // WriteDynamicLocked prepares an updated internal state for the new dynamic
 // config, then writes it to disk and activates it.
 //
-// Returns ErrConfig if the configuration is not valid.
+// Returns an ErrConfig if the configuration is not valid.
 //
 // Must be called with config lock held.
 func WriteDynamicLocked(ctx context.Context, log mlog.Log, c config.Dynamic) error {
@@ -401,6 +413,9 @@ func WriteDynamicLocked(ctx context.Context, log mlog.Log, c config.Dynamic) err
 	var b bytes.Buffer
 	err := sconf.Write(&b, c)
 	if err != nil {
+		if errors.Is(err, sconf.ErrMapKey) {
+			return fmt.Errorf("%w: %s", ErrConfig, err)
+		}
 		return err
 	}
 	f, err := os.OpenFile(ConfigDynamicPath, os.O_WRONLY, 0660)
@@ -780,7 +795,7 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 	var haveUnspecifiedSMTPListener bool
 	for name, l := range c.Listeners {
 		addListenerErrorf := func(format string, args ...any) {
-			addErrorf("listener %s: %s", name, fmt.Sprintf(format, args...))
+			addErrorf("listener %s: %w", name, fmt.Errorf(format, args...))
 		}
 
 		if l.Hostname != "" {
@@ -1058,6 +1073,7 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 			case "SCRAM-SHA-1":
 			case "CRAM-MD5":
 			case "PLAIN":
+			case "LOGIN":
 			default:
 				addTransportErrorf("unknown authentication mechanism %s", m)
 			}
@@ -1109,6 +1125,33 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 		}
 	}
 
+	checkTransportFail := func(name string, t *config.TransportFail) {
+		addTransportErrorf := func(format string, args ...any) {
+			addErrorf("transport %s: %s", name, fmt.Sprintf(format, args...))
+		}
+
+		if t.SMTPCode == 0 {
+			t.Code = smtp.C554TransactionFailed
+		} else if t.SMTPCode/100 != 4 && t.SMTPCode/100 != 5 {
+			addTransportErrorf("smtp code %d must be 4xx or 5xx", t.SMTPCode/100)
+		} else {
+			t.Code = t.SMTPCode
+		}
+
+		if len(t.SMTPMessage) > 256 {
+			addTransportErrorf("message must be <= 256 characters")
+		}
+		for _, c := range t.SMTPMessage {
+			if c < ' ' || c >= 0x7f {
+				addTransportErrorf("message cannot contain control characters including newlines, and must be ascii-only")
+			}
+		}
+		t.Message = t.SMTPMessage
+		if t.Message == "" {
+			t.Message = "transport fail: explicit immediate delivery failure per configuration"
+		}
+	}
+
 	for name, t := range c.Transports {
 		addTransportErrorf := func(format string, args ...any) {
 			addErrorf("transport %s: %s", name, fmt.Sprintf(format, args...))
@@ -1134,6 +1177,10 @@ func PrepareStaticConfig(ctx context.Context, log mlog.Log, configFile string, c
 		if t.Direct != nil {
 			n++
 			checkTransportDirect(name, t.Direct)
+		}
+		if t.Fail != nil {
+			n++
+			checkTransportFail(name, t.Fail)
 		}
 		if n > 1 {
 			addTransportErrorf("cannot have multiple methods in a transport")
@@ -1279,7 +1326,7 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 	c.ClientSettingDomains = map[dns.Domain]struct{}{}
 	for d, domain := range c.Domains {
 		addDomainErrorf := func(format string, args ...any) {
-			addErrorf("%s", fmt.Sprintf("domain %v: %s", d, fmt.Sprintf(format, args...)))
+			addErrorf("domain %v: %s", d, fmt.Sprintf(format, args...))
 		}
 
 		dnsdomain, err := dns.ParseDomain(d)
@@ -1448,14 +1495,27 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 			addErrorf("account %q: %s", accName, fmt.Sprintf(format, args...))
 		}
 
-		var err error
-		acc.DNSDomain, err = dns.ParseDomain(acc.Domain)
-		if err != nil {
-			addAccountErrorf("parsing domain %s: %s", acc.Domain, err)
+		if acc.Domain != "" {
+			var err error
+			acc.DNSDomain, err = dns.ParseDomain(acc.Domain)
+			if err != nil {
+				addAccountErrorf("parsing domain %s: %s", acc.Domain, err)
+			}
 		}
 
 		if strings.EqualFold(acc.RejectsMailbox, "Inbox") {
 			addAccountErrorf("cannot set RejectsMailbox to inbox, messages will be removed automatically from the rejects mailbox")
+		}
+		if acc.Introbox != "" {
+			mailbox, _, err := config.CheckMailboxName(acc.Introbox, false)
+			if err != nil {
+				addAccountErrorf("invalid Introbox mailbox: %v", err)
+			} else {
+				acc.Introbox = mailbox
+			}
+			if acc.Introbox == acc.RejectsMailbox {
+				addAccountErrorf("cannot set Introbox and RejectsMailbox to the same mailbox")
+			}
 		}
 		checkMailboxNormf(acc.RejectsMailbox, "rejects mailbox", addErrorf)
 
@@ -1552,6 +1612,27 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 			}
 			if err != nil {
 				addAccountErrorf("parsing incoming hook url %q: %v", acc.IncomingWebhook.URL, err)
+			}
+		}
+
+		if rp := acc.WebhookPolicy; rp != nil {
+			rp.BlockPrefixes = nil
+			for _, s := range rp.BlockNetworks {
+				prefix, err := netip.ParsePrefix(s)
+				if err != nil {
+					addAccountErrorf("parsing webhook policy blocked network %q: %v", s, err)
+				} else {
+					rp.BlockPrefixes = append(rp.BlockPrefixes, prefix)
+				}
+			}
+			rp.AllowPrefixes = nil
+			for _, s := range rp.AllowNetworks {
+				prefix, err := netip.ParsePrefix(s)
+				if err != nil {
+					addAccountErrorf("parsing webhook policy allowed network %q: %v", s, err)
+				} else {
+					rp.AllowPrefixes = append(rp.AllowPrefixes, prefix)
+				}
 			}
 		}
 
@@ -1655,6 +1736,21 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 					if strings.ToLower(k) != k {
 						addRulesetErrorf("header field %q must only have lower case characters", k)
 					}
+					// Keys are written as-is to domains.conf, so must not contain newlines, and
+					// must parse back to the same key.
+					for _, c := range k {
+						if c < ' ' || c == 0x7f {
+							addRulesetErrorf("header field %q cannot contain control characters (including newlines)", k)
+							break
+						}
+					}
+					if k == "" {
+						addRulesetErrorf("header field cannot be empty")
+					} else if strings.Contains(k, ":") {
+						addRulesetErrorf("header field %q cannot contain a colon (use a capturing group instead of (?:...))", k)
+					} else if strings.HasPrefix(strings.TrimSpace(k), "#") {
+						addRulesetErrorf("header field %q cannot start with #", k)
+					}
 					if strings.ToLower(v) != v {
 						addRulesetErrorf("header value %q must only have lower case characters", v)
 					}
@@ -1729,6 +1825,10 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 			} else {
 				if err != nil {
 					addDestErrorf("invalid localpart %q", addrName)
+					continue
+				}
+				if acc.Domain == "" {
+					addDestErrorf("missing (deprecated) account default domain for localpart-only address")
 					continue
 				}
 				address = smtp.NewAddress(localpart, acc.DNSDomain)
@@ -2077,7 +2177,7 @@ func prepareDynamicConfig(ctx context.Context, log mlog.Log, dynamicPath string,
 				case "", "/":
 					u.Path = "/"
 				default:
-					addHandlerErrorf("redirect: BaseURL %s must have empty path", wr.BaseURL)
+					addHandlerErrorf("redirect: BaseURL must have empty path: %s", wr.BaseURL)
 				}
 				wr.URL = u
 			}

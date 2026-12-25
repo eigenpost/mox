@@ -34,7 +34,8 @@ func tcheck(t *testing.T, err error, msg string) {
 func TestSCRAMSHA1Server(t *testing.T) {
 	// Test vector from ../rfc/5802:496
 	salt := base64Decode("QSXCR+Q6sek8bf92")
-	saltedPassword := SaltPassword(sha1.New, "pencil", salt, 4096)
+	saltedPassword, err := SaltPassword(sha1.New, "pencil", salt, 4096)
+	tcheck(t, err, "saltpassword")
 
 	server, err := NewServer(sha1.New, []byte("n,,n=user,r=fyko+d2lbbFgONRv9qkxdawL"), nil, false)
 	server.serverNonceOverride = "3rfcNHYJY1ZVvWVs7j"
@@ -54,7 +55,8 @@ func TestSCRAMSHA1Server(t *testing.T) {
 func TestSCRAMSHA256Server(t *testing.T) {
 	// Test vector from ../rfc/7677:122
 	salt := base64Decode("W22ZaJ0SNY7soEsUEjb6gQ==")
-	saltedPassword := SaltPassword(sha256.New, "pencil", salt, 4096)
+	saltedPassword, err := SaltPassword(sha256.New, "pencil", salt, 4096)
+	tcheck(t, err, "saltpassword")
 
 	server, err := NewServer(sha256.New, []byte("n,,n=user,r=rOprNGfwEbeRWgbNEkqO"), nil, false)
 	server.serverNonceOverride = "%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"
@@ -74,7 +76,8 @@ func TestSCRAMSHA256Server(t *testing.T) {
 // Bad attempt with wrong password.
 func TestScramServerBadPassword(t *testing.T) {
 	salt := base64Decode("W22ZaJ0SNY7soEsUEjb6gQ==")
-	saltedPassword := SaltPassword(sha256.New, "marker", salt, 4096)
+	saltedPassword, err := SaltPassword(sha256.New, "marker", salt, 4096)
+	tcheck(t, err, "saltpassword")
 
 	server, err := NewServer(sha256.New, []byte("n,,n=user,r=rOprNGfwEbeRWgbNEkqO"), nil, false)
 	server.serverNonceOverride = "%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"
@@ -90,7 +93,8 @@ func TestScramServerBadPassword(t *testing.T) {
 // Bad attempt with different number of rounds.
 func TestScramServerBadIterations(t *testing.T) {
 	salt := base64Decode("W22ZaJ0SNY7soEsUEjb6gQ==")
-	saltedPassword := SaltPassword(sha256.New, "pencil", salt, 2048)
+	saltedPassword, err := SaltPassword(sha256.New, "pencil", salt, 2048)
+	tcheck(t, err, "saltpassword")
 
 	server, err := NewServer(sha256.New, []byte("n,,n=user,r=rOprNGfwEbeRWgbNEkqO"), nil, false)
 	server.serverNonceOverride = "%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"
@@ -106,13 +110,40 @@ func TestScramServerBadIterations(t *testing.T) {
 // Another attempt but with a randomly different nonce.
 func TestScramServerBad(t *testing.T) {
 	salt := base64Decode("W22ZaJ0SNY7soEsUEjb6gQ==")
-	saltedPassword := SaltPassword(sha256.New, "pencil", salt, 4096)
+	saltedPassword, err := SaltPassword(sha256.New, "pencil", salt, 4096)
+	tcheck(t, err, "saltpassword")
 
 	server, err := NewServer(sha256.New, []byte("n,,n=user,r=rOprNGfwEbeRWgbNEkqO"), nil, false)
 	tcheck(t, err, "newserver")
 	_, err = server.ServerFirst(4096, salt)
 	tcheck(t, err, "server first")
 	_, err = server.Finish([]byte("c=biws,r="+server.nonce+",p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="), saltedPassword)
+	if !errors.Is(err, ErrInvalidProof) {
+		t.Fatalf("got %v, expected ErrInvalidProof", err)
+	}
+}
+
+// Test with multiple extensions.
+func TestScramExtensions(t *testing.T) {
+	salt := base64Decode("W22ZaJ0SNY7soEsUEjb6gQ==")
+	saltedPassword, err := SaltPassword(sha256.New, "pencil", salt, 4096)
+	tcheck(t, err, "saltpassword")
+
+	// Client-first with two trailing extensions (a=1,b=2).
+	server, err := NewServer(sha256.New, []byte("n,,n=user,r=rOprNGfwEbeRWgbNEkqO,a=1,b=2"), nil, false)
+	tcheck(t, err, "newserver with client-first extensions")
+	if server.Authentication != "user" {
+		t.Fatalf("got username %q, expected %q", server.Authentication, "user")
+	}
+	if server.clientNonce != "rOprNGfwEbeRWgbNEkqO" {
+		t.Fatalf("got client nonce %q, expected %q", server.clientNonce, "rOprNGfwEbeRWgbNEkqO")
+	}
+
+	_, err = server.ServerFirst(4096, salt)
+	tcheck(t, err, "server first")
+
+	// Client-final with two extensions (a=1,b=2).
+	_, err = server.Finish([]byte("c=biws,r="+server.nonce+",a=1,b=2,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="), saltedPassword)
 	if !errors.Is(err, ErrInvalidProof) {
 		t.Fatalf("got %v, expected ErrInvalidProof", err)
 	}
@@ -159,7 +190,8 @@ func TestScram(t *testing.T) {
 		}
 
 		salt := MakeRandom()
-		saltedPassword := SaltPassword(h, password, salt, iterations)
+		saltedPassword, err := SaltPassword(h, password, salt, iterations)
+		tcheck(t, err, "saltpassword")
 
 		client := NewClient(h, username, "", noServerPlus, clientcs)
 		client.clientNonce = clientNonce
@@ -314,7 +346,9 @@ func TestFinishKeys(t *testing.T) {
 	}
 	for _, c := range cases {
 		salt := base64Decode(c.salt)
-		storedKey, serverKey := Keys(c.h, SaltPassword(c.h, "pencil", salt, 4096))
+		salted, err := SaltPassword(c.h, "pencil", salt, 4096)
+		tcheck(t, err, "salt password")
+		storedKey, serverKey := Keys(c.h, salted)
 
 		run := func(storedKey []byte) (string, error) {
 			server, err := NewServer(c.h, []byte(c.clientFirst), nil, false)
@@ -331,7 +365,9 @@ func TestFinishKeys(t *testing.T) {
 		}
 
 		// Keys from another password refuse the same proof.
-		otherStored, _ := Keys(c.h, SaltPassword(c.h, "pencil2", salt, 4096))
+		salted, err = SaltPassword(c.h, "pencil2", salt, 4096)
+		tcheck(t, err, "salt other password")
+		otherStored, _ := Keys(c.h, salted)
 		if _, err := run(otherStored); !errors.Is(err, ErrInvalidProof) {
 			t.Fatalf("got err %v, want ErrInvalidProof", err)
 		}

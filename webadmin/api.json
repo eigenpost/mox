@@ -724,6 +724,26 @@
 			"Returns": []
 		},
 		{
+			"Name": "AccountWebhookPolicySave",
+			"Docs": "AccountWebhookPolicySave saves the webhook request policy for an account.",
+			"Params": [
+				{
+					"Name": "accountName",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "requestPolicy",
+					"Typewords": [
+						"nullable",
+						"RequestPolicy"
+					]
+				}
+			],
+			"Returns": []
+		},
+		{
 			"Name": "AccountLoginDisabledSave",
 			"Docs": "AccountLoginDisabledSave saves the LoginDisabled field of an account.",
 			"Params": [
@@ -4507,6 +4527,14 @@
 					]
 				},
 				{
+					"Name": "WebhookPolicy",
+					"Docs": "",
+					"Typewords": [
+						"nullable",
+						"RequestPolicy"
+					]
+				},
+				{
 					"Name": "FromIDLoginAddresses",
 					"Docs": "",
 					"Typewords": [
@@ -4600,6 +4628,13 @@
 					]
 				},
 				{
+					"Name": "Introbox",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
 					"Name": "AutomaticJunkFlags",
 					"Docs": "",
 					"Typewords": [
@@ -4640,6 +4675,14 @@
 					"Docs": "",
 					"Typewords": [
 						"bool"
+					]
+				},
+				{
+					"Name": "IMAPCapabilitiesDisabled",
+					"Docs": "",
+					"Typewords": [
+						"[]",
+						"string"
 					]
 				},
 				{
@@ -4710,6 +4753,42 @@
 					"Name": "Authorization",
 					"Docs": "",
 					"Typewords": [
+						"string"
+					]
+				}
+			]
+		},
+		{
+			"Name": "RequestPolicy",
+			"Docs": "",
+			"Fields": [
+				{
+					"Name": "BlockLoopback",
+					"Docs": "",
+					"Typewords": [
+						"bool"
+					]
+				},
+				{
+					"Name": "BlockPrivate",
+					"Docs": "",
+					"Typewords": [
+						"bool"
+					]
+				},
+				{
+					"Name": "BlockNetworks",
+					"Docs": "",
+					"Typewords": [
+						"[]",
+						"string"
+					]
+				},
+				{
+					"Name": "AllowNetworks",
+					"Docs": "",
+					"Typewords": [
+						"[]",
 						"string"
 					]
 				}
@@ -7543,6 +7622,14 @@
 						"nullable",
 						"TransportDirect"
 					]
+				},
+				{
+					"Name": "Fail",
+					"Docs": "",
+					"Typewords": [
+						"nullable",
+						"TransportFail"
+					]
 				}
 			]
 		},
@@ -7660,6 +7747,40 @@
 					"Docs": "",
 					"Typewords": [
 						"bool"
+					]
+				}
+			]
+		},
+		{
+			"Name": "TransportFail",
+			"Docs": "TransportFail is a transport that fails all delivery attempts.",
+			"Fields": [
+				{
+					"Name": "SMTPCode",
+					"Docs": "",
+					"Typewords": [
+						"int32"
+					]
+				},
+				{
+					"Name": "SMTPMessage",
+					"Docs": "",
+					"Typewords": [
+						"string"
+					]
+				},
+				{
+					"Name": "Code",
+					"Docs": "Effective values to use, set when parsing.",
+					"Typewords": [
+						"int32"
+					]
+				},
+				{
+					"Name": "Message",
+					"Docs": "",
+					"Typewords": [
+						"string"
 					]
 				}
 			]

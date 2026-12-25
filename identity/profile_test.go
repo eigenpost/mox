@@ -322,28 +322,28 @@ func TestAppPasswordProfileEndpoint(t *testing.T) {
 	}
 
 	// The same name again, as create.
-	if status, m := post("name", "iPhone", "scope", "both"); status != http.StatusConflict || m["error"] != "exists" {
+	if status, m = post("name", "iPhone", "scope", "both"); status != http.StatusConflict || m["error"] != "exists" {
 		t.Fatalf("again: %d %v", status, m)
 	}
 	// A bad description makes nothing.
 	for _, d := range []string{strings.Repeat("x", 257), "a\nb"} {
-		if status, m := post("name", "Mac", "scope", "both", "description", d); status != http.StatusBadRequest || m["error"] != "invalid_request" {
+		if status, m = post("name", "Mac", "scope", "both", "description", d); status != http.StatusBadRequest || m["error"] != "invalid_request" {
 			t.Fatalf("bad description: %d %v", status, m)
 		}
 	}
 	// A bad scope makes nothing.
-	if status, m := post("name", "Mac", "scope", "all"); status != http.StatusBadRequest || m["error"] != "invalid_request" {
+	if status, m = post("name", "Mac", "scope", "all"); status != http.StatusBadRequest || m["error"] != "invalid_request" {
 		t.Fatalf("bad scope: %d %v", status, m)
 	}
 
 	// A listener with certificates from ACME signs with the one in its cache, and
 	// none in the cache means unsigned, never a request for one.
 	acmeListener(t, &leaf)
-	if status, m := post("name", "iPad", "scope", "both"); status != http.StatusCreated || m["signed"] != true {
+	if status, m = post("name", "iPad", "scope", "both"); status != http.StatusCreated || m["signed"] != true {
 		t.Fatalf("acme: %d %v", status, m)
 	}
 	acmeListener(t, nil)
-	if status, m := post("name", "iPad 2", "scope", "both"); status != http.StatusCreated || m["signed"] != false {
+	if status, m = post("name", "iPad 2", "scope", "both"); status != http.StatusCreated || m["signed"] != false {
 		t.Fatalf("acme, nothing cached: %d %v", status, m)
 	}
 

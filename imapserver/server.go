@@ -63,8 +63,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/mjl-/bstore"
 	"github.com/mjl-/flate"
+	"xmjl.nl/bstore"
 
 	"github.com/mjl-/mox/config"
 	"github.com/mjl-/mox/identity"
@@ -137,13 +137,14 @@ var badClientDelay = time.Second // Before reads and after 1-byte writes for pro
 var authFailDelay = time.Second  // After authentication failure.
 
 // Capabilities (extensions) the server supports. Connections will add a few more,
-// e.g. STARTTLS, LOGINDISABLED, AUTH=PLAIN.
+// e.g. STARTTLS, LOGINDISABLED, AUTH=PLAIN. Accounts may disable some
+// capabilities, to work around compatibility issues.
 //
 // We always announce support for SCRAM PLUS-variants, also on connections without
 // TLS. The client should not be selecting PLUS variants on non-TLS connections,
 // instead opting to do the bare SCRAM variant without indicating the server claims
 // to support the PLUS variant (skipping the server downgrade detection check).
-var serverCapabilities = strings.Join([]string{
+var serverCapabilitiesList = []string{
 	"IMAP4rev2",                       // ../rfc/9051
 	"IMAP4rev1",                       // ../rfc/3501
 	"ENABLE",                          // ../rfc/5161
@@ -186,15 +187,17 @@ var serverCapabilities = strings.Join([]string{
 	"UIDONLY",                         // ../rfc/9586:127
 	"SORT",                            // ../rfc/5256:175
 	// "COMPRESS=DEFLATE", // ../rfc/4978, disabled for interoperability issues: The flate reader (inflate) still blocks on partial flushes, preventing progress.
-}, " ")
+}
+var serverCapabilities = strings.Join(serverCapabilitiesList, " ")
 
 type conn struct {
 	cid               int64
 	state             state
 	conn              net.Conn
-	connBroken        bool               // Once broken, we won't flush any more data.
-	tls               bool               // Whether TLS has been initialized.
-	viaHTTPS          bool               // Whether this connection came in via HTTPS (using TLS ALPN).
+	connBroken        bool // Once broken, we won't flush any more data.
+	tls               bool // Whether TLS has been initialized.
+	viaHTTPS          bool // Whether this connection came in via HTTPS (using TLS ALPN).
+	noTLSClientAuth   bool
 	br                *bufio.Reader      // From remote, with TLS unwrapped in case of TLS, and possibly wrapping inflate.
 	tr                *moxio.TraceReader // Kept to change trace level when reading/writing cmd/auth/data.
 	line              chan lineErr       // If set, instead of reading from br, a line is read from this channel. For reading a line in IDLE while also waiting for mailbox/account updates.
@@ -298,7 +301,7 @@ var (
 	commandsStateAny              = stateCommands("capability", "noop", "logout", "id")
 	commandsStateNotAuthenticated = stateCommands("starttls", "authenticate", "login")
 	commandsStateAuthenticated    = stateCommands("enable", "select", "examine", "create", "delete", "rename", "subscribe", "unsubscribe", "list", "namespace", "status", "append", "idle", "lsub", "getquotaroot", "getquota", "getmetadata", "setmetadata", "compress", "esearch", "notify")
-	commandsStateSelected         = stateCommands("close", "unselect", "expunge", "search", "fetch", "store", "copy", "move", "uid expunge", "uid search", "uid fetch", "uid store", "uid copy", "uid move", "replace", "uid replace", "esearch", "sort", "uid sort")
+	commandsStateSelected         = stateCommands("check", "close", "unselect", "expunge", "search", "fetch", "store", "copy", "move", "uid expunge", "uid search", "uid fetch", "uid store", "uid copy", "uid move", "replace", "uid replace", "esearch", "sort", "uid sort")
 )
 
 // Commands that use sequence numbers. Cannot be used when UIDONLY is enabled.
@@ -395,21 +398,23 @@ func Listen() {
 		listener := mox.Conf.Static.Listeners[name]
 
 		var tlsConfig *tls.Config
+		var noTLSClientAuth bool
 		if listener.TLS != nil {
 			tlsConfig = listener.TLS.Config
+			noTLSClientAuth = listener.TLS.ClientAuthDisabled
 		}
 
 		if listener.IMAP.Enabled {
 			port := config.Port(listener.IMAP.Port, 143)
 			for _, ip := range listener.IPs {
-				listen1("imap", name, ip, port, tlsConfig, false, listener.IMAP.NoRequireSTARTTLS)
+				listen1("imap", name, ip, port, tlsConfig, false, noTLSClientAuth, listener.IMAP.NoRequireSTARTTLS)
 			}
 		}
 
 		if listener.IMAPS.Enabled {
 			port := config.Port(listener.IMAPS.Port, 993)
 			for _, ip := range listener.IPs {
-				listen1("imaps", name, ip, port, tlsConfig, true, false)
+				listen1("imaps", name, ip, port, tlsConfig, true, noTLSClientAuth, false)
 			}
 		}
 	}
@@ -417,7 +422,7 @@ func Listen() {
 
 var servers []func()
 
-func listen1(protocol, listenerName, ip string, port int, tlsConfig *tls.Config, xtls, noRequireSTARTTLS bool) {
+func listen1(protocol, listenerName, ip string, port int, tlsConfig *tls.Config, xtls, noTLSClientAuth, noRequireSTARTTLS bool) {
 	log := mlog.New("imapserver", nil)
 	addr := net.JoinHostPort(ip, fmt.Sprintf("%d", port))
 	if os.Getuid() == 0 {
@@ -450,7 +455,7 @@ func listen1(protocol, listenerName, ip string, port int, tlsConfig *tls.Config,
 			}
 
 			metricIMAPConnection.WithLabelValues(protocol).Inc()
-			go serve(listenerName, mox.Cid(), tlsConfig, conn, xtls, noRequireSTARTTLS, false, "")
+			go serve(listenerName, mox.Cid(), tlsConfig, conn, xtls, noTLSClientAuth, noRequireSTARTTLS, false, "")
 		}
 	}
 
@@ -459,11 +464,11 @@ func listen1(protocol, listenerName, ip string, port int, tlsConfig *tls.Config,
 
 // ServeTLSConn serves IMAP on a TLS connection.
 func ServeTLSConn(listenerName string, conn *tls.Conn, tlsConfig *tls.Config) {
-	serve(listenerName, mox.Cid(), tlsConfig, conn, true, false, true, "")
+	serve(listenerName, mox.Cid(), tlsConfig, conn, true, true, false, true, "")
 }
 
 func ServeConnPreauth(listenerName string, cid int64, conn net.Conn, preauthAddress string) {
-	serve(listenerName, cid, nil, conn, false, true, false, preauthAddress)
+	serve(listenerName, cid, nil, conn, false, true, true, false, preauthAddress)
 }
 
 // Serve starts serving on all listeners, launching a goroutine per listener.
@@ -792,6 +797,10 @@ func (c *conn) xreadliteral(size int64, sync bool) []byte {
 
 var cleanClose struct{} // Sentinel value for panic/recover indicating clean close of connection.
 
+// connLogger is used for logging by new connections. If nil, the default mlog
+// logger is used. Set by tests to inspect log output.
+var connLogger *slog.Logger
+
 // serve handles a single IMAP connection on nc.
 //
 // If xtls is set, immediate TLS should be enabled on the connection, unless
@@ -806,7 +815,7 @@ var cleanClose struct{} // Sentinel value for panic/recover indicating clean clo
 // preauthenticated.
 //
 // The connection is closed before returning.
-func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, xtls, noRequireSTARTTLS, viaHTTPS bool, preauthAddress string) {
+func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, xtls, noTLSClientAuth, noRequireSTARTTLS, viaHTTPS bool, preauthAddress string) {
 	var remoteIP net.IP
 	if a, ok := nc.RemoteAddr().(*net.TCPAddr); ok {
 		remoteIP = a.IP
@@ -820,6 +829,7 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 		conn:              nc,
 		tls:               xtls,
 		viaHTTPS:          viaHTTPS,
+		noTLSClientAuth:   noTLSClientAuth,
 		lastlog:           time.Now(),
 		baseTLSConfig:     tlsConfig,
 		remoteIP:          remoteIP,
@@ -831,7 +841,7 @@ func serve(listenerName string, cid int64, tlsConfig *tls.Config, nc net.Conn, x
 	}
 	var logmutex sync.Mutex
 	// Also see (and possibly update) c.logbg, for logging in a goroutine.
-	c.log = mlog.New("imapserver", nil).WithFunc(func() []slog.Attr {
+	c.log = mlog.New("imapserver", connLogger).WithFunc(func() []slog.Attr {
 		logmutex.Lock()
 		defer logmutex.Unlock()
 		now := time.Now()
@@ -1048,6 +1058,10 @@ func (c *conn) makeTLSConfig() *tls.Config {
 	// config, so they can be used for this connection too.
 	tlsConf := c.baseTLSConfig.Clone()
 
+	if c.noTLSClientAuth {
+		return tlsConf
+	}
+
 	// Allow client certificate authentication, for use with the sasl "external"
 	// authentication mechanism.
 	tlsConf.ClientAuth = tls.RequestClientCert
@@ -1147,7 +1161,7 @@ func (c *conn) tlsClientAuthVerifyPeerCertParsed(cert *x509.Certificate) error {
 		if err == bstore.ErrAbsent {
 			c.loginAttempt.Result = store.AuthBadCredentials
 		}
-		return fmt.Errorf("looking up tls public key with fingerprint %s: %v", fp, err)
+		return fmt.Errorf("looking up tls public key with fingerprint %s, subject %q, issuer %q: %v", fp, cert.Subject, cert.Issuer, err)
 	}
 	c.loginAttempt.LoginAddress = pubKey.LoginAddress
 
@@ -1210,7 +1224,7 @@ func (c *conn) xtlsHandshakeAndAuthenticate(conn net.Conn) {
 	cancel()
 
 	cs := tlsConn.ConnectionState()
-	if cs.DidResume && len(cs.PeerCertificates) > 0 {
+	if cs.DidResume && len(cs.PeerCertificates) > 0 && !c.noTLSClientAuth {
 		// Verify client after session resumption.
 		err := c.tlsClientAuthVerifyPeerCertParsed(cs.PeerCertificates[0])
 		if err != nil {
@@ -1225,6 +1239,7 @@ func (c *conn) xtlsHandshakeAndAuthenticate(conn net.Conn) {
 		slog.String("ciphersuite", ciphersuite),
 		slog.String("sni", cs.ServerName),
 		slog.Bool("resumed", cs.DidResume),
+		slog.Bool("notlsclientauth", c.noTLSClientAuth),
 		slog.Int("clientcerts", len(cs.PeerCertificates)),
 	}
 	if c.account != nil {
@@ -1247,7 +1262,7 @@ func (c *conn) command() {
 		}()
 
 		logFields := []slog.Attr{
-			slog.String("cmd", c.cmd),
+			slog.String("cmd", cmdlow),
 			slog.Duration("duration", time.Since(c.cmdStart)),
 		}
 		c.cmd = ""
@@ -1278,9 +1293,6 @@ func (c *conn) command() {
 			panic(x)
 		}
 
-		var sxerr syntaxError
-		var uerr userError
-		var serr serverError
 		if isClosed(err) {
 			c.log.Infox("imap command ioerror", err, logFields...)
 			result = "ioerror"
@@ -1288,7 +1300,7 @@ func (c *conn) command() {
 				debug.PrintStack()
 			}
 			panic(err)
-		} else if errors.As(err, &sxerr) {
+		} else if sxerr, ok := errors.AsType[syntaxError](err); ok {
 			result = "badsyntax"
 			if c.ncmds == 0 {
 				// Other side is likely speaking something else than IMAP, send error message and
@@ -1297,8 +1309,17 @@ func (c *conn) command() {
 				c.xwritelinef("* BYE please try again speaking imap")
 				c.xbrokenf("not speaking imap (%w)", errIO)
 			}
-			c.log.Debugx("imap command syntax error", sxerr.err, logFields...)
-			c.log.Info("imap syntax error", slog.String("lastline", c.lastLine))
+			logErr := sxerr.err
+			lastLine := c.lastLine
+			if cmdlow == "login" || cmdlow == "authenticate" {
+				// LOGIN has the plain text password on its command line, AUTHENTICATE can
+				// have credentials in its initial response or in a continuation line. The
+				// error can include the remainder of the line, the message doesn't.
+				logErr = errors.New(sxerr.errmsg)
+				lastLine = "(not logged, may contain credentials)"
+			}
+			c.log.Debugx("imap command syntax error", logErr, logFields...)
+			c.log.Info("imap syntax error", slog.String("lastline", lastLine))
 			fatal := strings.HasSuffix(c.lastLine, "+}")
 			if fatal {
 				err := c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
@@ -1316,12 +1337,12 @@ func (c *conn) command() {
 				c.xflush()
 				panic(fmt.Errorf("aborting connection after syntax error for command with non-sync literal: %w", errProtocol))
 			}
-		} else if errors.As(err, &serr) {
+		} else if _, ok := errors.AsType[serverError](err); ok {
 			result = "servererror"
 			c.log.Errorx("imap command server error", err, logFields...)
 			debug.PrintStack()
 			c.xbwriteresultf("%s NO %s %v", tag, cmd, err)
-		} else if errors.As(err, &uerr) {
+		} else if uerr, ok := errors.AsType[userError](err); ok {
 			result = "usererror"
 			c.log.Debugx("imap command user error", err, logFields...)
 			if uerr.code != "" {
@@ -1410,7 +1431,7 @@ func (c *conn) command() {
 	// Check if command is allowed in this state.
 	if _, ok1 := commandsStateAny[cmdlow]; ok1 {
 	} else if _, ok2 := commandsStateNotAuthenticated[cmdlow]; ok2 && c.state == stateNotAuthenticated {
-	} else if _, ok3 := commandsStateAuthenticated[cmdlow]; ok3 && c.state == stateAuthenticated || c.state == stateSelected {
+	} else if _, ok3 := commandsStateAuthenticated[cmdlow]; ok3 && (c.state == stateAuthenticated || c.state == stateSelected) {
 	} else if _, ok4 := commandsStateSelected[cmdlow]; ok4 && c.state == stateSelected {
 	} else if ok1 || ok2 || ok3 || ok4 {
 		xuserErrorf("not allowed in this connection state")
@@ -1465,23 +1486,23 @@ func xmailboxPatternMatcher(ref string, patterns []string) matchStringer {
 		}
 
 		// Fix casing for all Inbox paths.
-		first := strings.SplitN(s, "/", 2)[0]
+		first, _, _ := strings.Cut(s, "/")
 		if strings.EqualFold(first, "Inbox") {
 			s = "Inbox" + s[len("Inbox"):]
 		}
 
 		// ../rfc/9051:2361
-		var rs string
+		var rs strings.Builder
 		for _, c := range s {
 			if c == '%' {
-				rs += "[^/]*"
+				rs.WriteString("[^/]*")
 			} else if c == '*' {
-				rs += ".*"
+				rs.WriteString(".*")
 			} else {
-				rs += regexp.QuoteMeta(string(c))
+				rs.WriteString(regexp.QuoteMeta(string(c)))
 			}
 		}
-		subs = append(subs, rs)
+		subs = append(subs, rs.String())
 	}
 
 	if len(subs) == 0 {
@@ -1797,7 +1818,7 @@ func (c *conn) ok(tag, cmd string) {
 // Name is invalid if it contains leading/trailing/double slashes, or when it isn't
 // unicode-normalized, or when empty or has special characters.
 func xcheckmailboxname(name string, allowInbox bool) string {
-	name, isinbox, err := store.CheckMailboxName(name, allowInbox)
+	name, isinbox, err := config.CheckMailboxName(name, allowInbox)
 	if isinbox {
 		xuserErrorf("special mailboxname Inbox not allowed")
 	} else if err != nil {
@@ -2440,6 +2461,19 @@ func (c *conn) cmdCapability(tag, cmd string, p *parser) {
 // For use in cmdCapability and untagged OK responses on connection start, login and authenticate.
 func (c *conn) capabilities() string {
 	caps := serverCapabilities
+	if c.account != nil {
+		conf, _ := c.account.Conf()
+		if len(conf.IMAPCapabilitiesDisabled) > 0 {
+			l := make([]string, 0, len(serverCapabilitiesList))
+			for _, cap := range serverCapabilitiesList {
+				if !slices.Contains(conf.IMAPCapabilitiesDisabled, strings.ToUpper(cap)) {
+					l = append(l, cap)
+				}
+			}
+			caps = strings.Join(l, " ")
+		}
+	}
+
 	// ../rfc/9051:1238
 	// We only allow starting without TLS when explicitly configured, in violation of RFC.
 	if !c.tls && c.baseTLSConfig != nil {
@@ -2450,7 +2484,7 @@ func (c *conn) capabilities() string {
 	} else {
 		caps += " LOGINDISABLED"
 	}
-	if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS {
+	if c.tls && len(c.conn.(*tls.Conn).ConnectionState().PeerCertificates) > 0 && !c.viaHTTPS && !c.noTLSClientAuth {
 		caps += " AUTH=EXTERNAL"
 	}
 	if c.secretsAllowed() && identity.Enabled() {
@@ -3165,26 +3199,40 @@ func (c *conn) cmdEnable(tag, cmd string, p *parser) {
 
 	// Clients should only send capabilities that need enabling.
 	// We should only echo that we recognize as needing enabling.
-	var enabled string
+	var enabled strings.Builder
 	var qresync bool
+
+	// Accounts can suppress capabilities, we ignore them when the client tries to
+	// enable them.
+	var disabled []string
+	if c.account != nil {
+		conf, _ := c.account.Conf()
+		disabled = conf.IMAPCapabilitiesDisabled
+	}
+
 	for _, s := range caps {
 		cap := capability(strings.ToUpper(s))
+
+		if slices.Contains(disabled, string(cap)) {
+			continue
+		}
+
 		switch cap {
 		case capIMAP4rev2,
 			capUTF8Accept,
 			capCondstore: // ../rfc/7162:384
 			c.enabled[cap] = true
-			enabled += " " + s
+			enabled.WriteString(" " + s)
 		case capQresync:
 			c.enabled[cap] = true
-			enabled += " " + s
+			enabled.WriteString(" " + s)
 			qresync = true
 		case capMetadata:
 			c.enabled[cap] = true
-			enabled += " " + s
+			enabled.WriteString(" " + s)
 		case capUIDOnly:
 			c.enabled[cap] = true
-			enabled += " " + s
+			enabled.WriteString(" " + s)
 			c.uidonly = true
 			c.uids = nil
 		}
@@ -3192,11 +3240,11 @@ func (c *conn) cmdEnable(tag, cmd string, p *parser) {
 	// QRESYNC enabled CONDSTORE too ../rfc/7162:1391
 	if qresync && !c.enabled[capCondstore] {
 		c.xensureCondstore(nil)
-		enabled += " CONDSTORE"
+		enabled.WriteString(" CONDSTORE")
 	}
 
 	// Response syntax: ../rfc/9051:6520 ../rfc/5161:211
-	c.xbwritelinef("* ENABLED%s", enabled)
+	c.xbwritelinef("* ENABLED%s", enabled.String())
 	c.ok(tag, cmd)
 }
 
@@ -3332,6 +3380,14 @@ func (c *conn) cmdSelectExamine(isselect bool, tag, cmd string, p *parser) {
 		}
 	}()
 	c.account.WithRLock(func() {
+		// Flush pending changes. We are about to fetch the current state from the
+		// database. We don't want appends that were pending since the beginning of the
+		// connection to be processed after we've read the latest state from the database,
+		// e.g. by a status commands after select. It would mean we would try to apply
+		// changes that we already have in our connection state.
+		overflow, pendingChanges := c.comm.Get()
+		c.xapplyChanges(overflow, pendingChanges, false)
+
 		c.xdbread(func(tx *bstore.Tx) {
 			mb = c.xmailbox(tx, name, "")
 
@@ -4883,7 +4939,7 @@ func (c *conn) cmdxCopy(isUID bool, tag, cmd string, p *parser) {
 					m.IsReject = false
 				}
 				m.TrainedJunk = nil
-				m.JunkFlagsForMailbox(mbDst, conf)
+				m.JunkFlagsForMailboxMove(mbSrc, mbDst, conf)
 				m.SaveDate = &now
 				err := tx.Insert(&m)
 				xcheckf(err, "inserting message")
@@ -5146,7 +5202,7 @@ func (c *conn) xmoveMessages(tx *bstore.Tx, q *bstore.Query[store.Message], expe
 			nm.Seen = false
 		}
 
-		nm.JunkFlagsForMailbox(*mbDst, accConf)
+		nm.JunkFlagsForMailboxMove(*mbSrc, *mbDst, accConf)
 
 		err = tx.Update(&nm)
 		xcheckf(err, "updating message with new mailbox")
@@ -5170,7 +5226,7 @@ func (c *conn) xmoveMessages(tx *bstore.Tx, q *bstore.Query[store.Message], expe
 
 		err = moxio.LinkOrCopy(c.log, dstPath, c.account.MessagePath(nm.ID), nil, false)
 		xcheckf(err, "duplicating message in old mailbox for current sessions")
-		newIDs = append(newIDs, nm.ID)
+		newIDs = append(newIDs, om.ID)
 		// We don't sync the directory. In case of a crash and files disappearing, the
 		// eraser will simply not find the file at next startup.
 

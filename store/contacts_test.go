@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 )
 
 func TestContacts(t *testing.T) {

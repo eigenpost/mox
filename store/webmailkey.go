@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mjl-/bstore"
+	"xmjl.nl/bstore"
 )
 
 // WebmailKeyPrefix starts every webmail key, so a key is recognized before the

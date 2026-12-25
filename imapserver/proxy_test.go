@@ -41,7 +41,7 @@ func proxyConn(t *testing.T, data []byte) (net.Conn, *bufio.Reader, chan struct{
 	cid := connCounter
 	go func() {
 		defer close(done)
-		serve("test", cid, nil, serverConn, false, true, false, "")
+		serve("test", cid, nil, serverConn, false, false, true, false, "")
 	}()
 	if len(data) > 0 {
 		// Errors are for the test to notice through reads: a refused header closes the connection.

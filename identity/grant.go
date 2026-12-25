@@ -569,8 +569,8 @@ func (h handler) passkeyGrant(log mlog.Log, w http.ResponseWriter, r *http.Reque
 		if err != nil {
 			return nil, err
 		}
-		conf, ok := mox.Conf.Account(f.AccountName)
-		if !ok {
+		conf, known := mox.Conf.Account(f.AccountName)
+		if !known {
 			return nil, errors.New("unknown account")
 		}
 		user, err = accountPasskeyUser(r.Context(), f.AccountName, store.AccountAddress(conf))
