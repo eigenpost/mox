@@ -76,6 +76,12 @@ func TestSecondFactorRequired(t *testing.T) {
 	if err := send(plain, "mjl@mox.example", key); err != nil {
 		t.Fatalf("send key: %v", err)
 	}
+	if err := send(scram, "mjl@mox.example", app); err != nil {
+		t.Fatalf("app password over scram: %v", err)
+	}
+	if err := send(scram, "mjl@mox.example", key); err != nil {
+		t.Fatalf("send key over scram: %v", err)
+	}
 	if err := send(token, "mjl@mox.example", access); err != nil {
 		t.Fatalf("token: %v", err)
 	}

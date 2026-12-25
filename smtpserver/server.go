@@ -1312,8 +1312,7 @@ func (c *conn) secretsAllowed() bool {
 
 // ../rfc/4954:139
 // xopenEmailAuth checks a password given with PLAIN or LOGIN, a send key or an app
-// password: the password itself is needed to recognize a key or app password, so
-// no other mechanism can carry one. A key sets viaSendKey and names its app as the
+// password. SCRAM checks them with SCRAMFinish. A key sets viaSendKey and names its app as the
 // login attempt's client, as does an app password, which also needs a
 // connection that allows secrets.
 func (c *conn) xopenEmailAuth(la *store.LoginAttempt, viaSendKey *bool, username, password string) (*store.Account, string, error) {
@@ -1589,38 +1588,23 @@ func (c *conn) cmdAuth(p *parser) {
 		if ss.Authorization != "" && ss.Authorization != username {
 			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "authentication with authorization for different user not supported")
 		}
-		var xscram store.SCRAM
-		account.WithRLock(func() {
-			err := account.DB.Read(context.TODO(), func(tx *bstore.Tx) error {
-				password, err := bstore.QueryTx[store.Password](tx).Get()
-				if err == bstore.ErrAbsent {
-					c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-					xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
-				}
-				xcheckf(err, "fetching credentials")
-				switch la.AuthMech {
-				case "scram-sha-1", "scram-sha-1-plus":
-					xscram = password.SCRAMSHA1
-				case "scram-sha-256", "scram-sha-256-plus":
-					xscram = password.SCRAMSHA256
-				default:
-					xsmtpServerErrorf(codes{smtp.C554TransactionFailed, smtp.SeSys3Other0}, "missing scram auth credentials case")
-				}
-				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.StoredKey) == 0 {
-					missingDerivedSecrets = true
-					c.log.Info("scram auth attempt without derived secrets set, save password again to store secrets", slog.String("address", username))
-					c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-					xsmtpUserErrorf(smtp.C454TempAuthFail, smtp.SeSys3Other0, "scram not possible")
-				}
-				return nil
-			})
-			xcheckf(err, "read tx")
-		})
-		s1, err := ss.ServerFirst(xscram.Iterations, xscram.Salt)
+		creds, iterations, salt, err := account.SCRAMCredentials(context.TODO(), h, true)
+		if errors.Is(err, store.ErrUnknownCredentials) {
+			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
+			xsmtpUserErrorf(smtp.C535AuthBadCreds, smtp.SePol7AuthBadCreds8, "bad user/pass")
+		}
+		xcheckf(err, "fetching credentials")
+		if len(creds) == 0 {
+			missingDerivedSecrets = true
+			c.log.Info("scram auth attempt without derived secrets set, sign in with plain or save password again to store secrets", slog.String("address", username))
+			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
+			xsmtpUserErrorf(smtp.C454TempAuthFail, smtp.SeSys3Other0, "scram not possible")
+		}
+		s1, err := ss.ServerFirst(iterations, salt)
 		xcheckf(err, "scram first server step")
 		c.xwritelinef("%d %s", smtp.C334ContinueAuth, base64.StdEncoding.EncodeToString([]byte(s1))) // ../rfc/4954:187
 		c2 := xreadContinuation()
-		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
+		cred, s3, err := account.SCRAMFinish(context.TODO(), ss, c2, creds, c.remoteIP.String())
 		if len(s3) > 0 {
 			c.xwritelinef("%d %s", smtp.C334ContinueAuth, base64.StdEncoding.EncodeToString([]byte(s3))) // ../rfc/4954:187
 		}
@@ -1645,7 +1629,14 @@ func (c *conn) cmdAuth(p *parser) {
 		// Client must still respond, but there is nothing to say. See ../rfc/9051:6221
 		// The message should be empty. todo: should we require it is empty?
 		xreadContinuation()
-		viaPassword = true
+		viaPassword = cred.Password()
+		if cred.SendKey != nil {
+			viaSendKey = true
+			la.AuthMech = "sendkey"
+			la.UserAgent = "send key: " + cred.SendKey.Name
+		} else if cred.AppPassword != nil {
+			la.UserAgent = cred.AppPassword.Name
+		}
 
 	case "EXTERNAL":
 		la.AuthMech = "external"

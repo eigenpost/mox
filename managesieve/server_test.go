@@ -356,7 +356,7 @@ func TestStarttls(t *testing.T) {
 }
 
 func TestScram(t *testing.T) {
-	test := func(mech string, tlsConn bool) {
+	test := func(mech string, tlsConn bool, password string) {
 		t.Helper()
 		var tc *testconn
 		if tlsConn {
@@ -403,8 +403,16 @@ func TestScram(t *testing.T) {
 		tcheck(t, err, "scram server final")
 		tc.cmdStatus(`LISTSCRIPTS`, "OK")
 	}
-	test("SCRAM-SHA-256", false)
-	test("SCRAM-SHA-256-PLUS", true)
+	test("SCRAM-SHA-256", false, password)
+	test("SCRAM-SHA-256-PLUS", true, password)
+	app, info, err := store.AppPasswordCreate(ctxbg, "mjl", "phone", store.AppPasswordMail)
+	tcheck(t, err, "create app password")
+	defer func() {
+		err := store.AppPasswordRemove(ctxbg, "mjl", info.ID)
+		tcheck(t, err, "remove app password")
+	}()
+	test("SCRAM-SHA-256", false, app)
+	test("SCRAM-SHA-256-PLUS", true, app)
 
 	// Bad password.
 	tc := start(t, nil, true)

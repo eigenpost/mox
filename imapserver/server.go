@@ -2808,37 +2808,22 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		if ss.Authorization != "" && ss.Authorization != username {
 			xuserErrorf("authentication with authorization for different user not supported")
 		}
-		var xscram store.SCRAM
-		account.WithRLock(func() {
-			err := account.DB.Read(context.TODO(), func(tx *bstore.Tx) error {
-				password, err := bstore.QueryTx[store.Password](tx).Get()
-				if err == bstore.ErrAbsent {
-					c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
-					xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
-				}
-				xcheckf(err, "fetching credentials")
-				switch c.loginAttempt.AuthMech {
-				case "scram-sha-1", "scram-sha-1-plus":
-					xscram = password.SCRAMSHA1
-				case "scram-sha-256", "scram-sha-256-plus":
-					xscram = password.SCRAMSHA256
-				default:
-					xserverErrorf("missing case for scram credentials")
-				}
-				if len(xscram.Salt) == 0 || xscram.Iterations == 0 || len(xscram.StoredKey) == 0 {
-					missingDerivedSecrets = true
-					c.log.Info("scram auth attempt without derived secrets set, save password again to store secrets", slog.String("username", username))
-					xuserErrorf("scram not possible")
-				}
-				return nil
-			})
-			xcheckf(err, "read tx")
-		})
-		s1, err := ss.ServerFirst(xscram.Iterations, xscram.Salt)
+		creds, iterations, salt, err := account.SCRAMCredentials(context.TODO(), h, false)
+		if errors.Is(err, store.ErrUnknownCredentials) {
+			c.log.Info("failed authentication attempt", slog.String("username", username), slog.Any("remote", c.remoteIP))
+			xusercodeErrorf("AUTHENTICATIONFAILED", "bad credentials")
+		}
+		xcheckf(err, "fetching credentials")
+		if len(creds) == 0 {
+			missingDerivedSecrets = true
+			c.log.Info("scram auth attempt without derived secrets set, sign in with plain or save password again to store secrets", slog.String("username", username))
+			xuserErrorf("scram not possible")
+		}
+		s1, err := ss.ServerFirst(iterations, salt)
 		xcheckf(err, "scram first server step")
 		c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(s1)))
 		c2 := xreadContinuation()
-		s3, err := ss.FinishKeys(c2, xscram.StoredKey, xscram.ServerKey)
+		cred, s3, err := account.SCRAMFinish(context.TODO(), ss, c2, creds, c.remoteIP.String())
 		if len(s3) > 0 {
 			c.xwritelinef("+ %s", base64.StdEncoding.EncodeToString([]byte(s3)))
 		}
@@ -2863,7 +2848,10 @@ func (c *conn) cmdAuthenticate(tag, cmd string, p *parser) {
 		// Client must still respond, but there is nothing to say. See ../rfc/9051:6221
 		// The message should be empty. todo: should we require it is empty?
 		xreadContinuation()
-		viaPassword = true
+		viaPassword = cred.Password()
+		if cred.AppPassword != nil {
+			c.loginAttempt.UserAgent = cred.AppPassword.Name
+		}
 
 	case "EXTERNAL":
 		c.loginAttempt.AuthMech = "external"
@@ -3005,7 +2993,7 @@ func (c *conn) secretsAllowed() bool {
 }
 
 // xopenEmailAuth checks a password given with PLAIN or LOGIN, or an app password:
-// the value itself tells them apart, so no other mechanism can carry one. An app
+// the value itself tells them apart. SCRAM checks them with SCRAMFinish. An app
 // password needs a connection that allows secrets, and names its app as the login
 // attempt's client.
 func (c *conn) xopenEmailAuth(username, password string, checkLoginDisabled bool) (*store.Account, string, error) {

@@ -2205,8 +2205,8 @@ func TestDestinationMessageAuthRequiredSMTPError(t *testing.T) {
 	})
 }
 
-// Send keys submit for their own account, a System account included, with PLAIN
-// or LOGIN only, and only as one of the account's own addresses.
+// Send keys submit for their own account, a System account included, with PLAIN,
+// LOGIN or SCRAM, and only as one of the account's own addresses.
 func TestSendKey(t *testing.T) {
 	ts := newTestServer(t, filepath.FromSlash("../testdata/smtp/mox.conf"), dns.MockResolver{})
 	defer ts.close()
@@ -2233,6 +2233,9 @@ func TestSendKey(t *testing.T) {
 	cram := func(user, pass string, cs *tls.ConnectionState) sasl.Client { return sasl.NewClientCRAMMD5(user, pass) }
 	scram := func(user, pass string, cs *tls.ConnectionState) sasl.Client {
 		return sasl.NewClientSCRAMSHA256(user, pass, false)
+	}
+	scramPlus := func(user, pass string, cs *tls.ConnectionState) sasl.Client {
+		return sasl.NewClientSCRAMSHA256PLUS(user, pass, *cs)
 	}
 
 	// send signs in and submits a message from mailFrom; it returns the error.
@@ -2263,6 +2266,9 @@ func TestSendKey(t *testing.T) {
 	expect(send(plain, "system@mox.example", systemKey, "system@mox.example"), nil)
 	expect(send(login, "system@mox.example", systemKey, "system@mox.example"), nil)
 	expect(send(plain, "mjl@mox.example", mjlKey, "mjl@mox.example"), nil)
+	expect(send(scram, "system@mox.example", systemKey, "system@mox.example"), nil)
+	expect(send(scramPlus, "system@mox.example", systemKey, "system@mox.example"), nil)
+	expect(send(scram, "mjl@mox.example", mjlKey, "mjl@mox.example"), nil)
 
 	// Only the account's own addresses as sender.
 	var cerr smtpclient.Error
@@ -2271,18 +2277,23 @@ func TestSendKey(t *testing.T) {
 	}
 	// A key opens only its own account.
 	expect(send(plain, "mjl@mox.example", systemKey, "mjl@mox.example"), badCreds)
-	// Wrong keys, and keys through mechanisms that never see the key itself.
+	// Wrong keys, and a mechanism that is gone.
 	expect(send(plain, "system@mox.example", systemKey+"x", "system@mox.example"), badCreds)
 	expect(send(plain, "system@mox.example", store.SendKeyPrefix+"guess", "system@mox.example"), badCreds)
 	// The client doesn't parse the enhanced status code after a multi-step exchange.
-	if err := send(scram, "system@mox.example", systemKey, "system@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C535AuthBadCreds {
-		t.Fatalf("send key over scram: got %v, want 535", err)
+	for user, key := range map[string]string{"system@mox.example": systemKey + "x", "mjl@mox.example": systemKey} {
+		if err := send(scram, user, key, user); !errors.As(err, &cerr) || cerr.Code != smtp.C535AuthBadCreds {
+			t.Fatalf("wrong send key over scram for %s: got %v, want 535", user, err)
+		}
 	}
 	if err := send(cram, "system@mox.example", systemKey, "system@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C504ParamNotImpl {
 		t.Fatalf("send key over cram-md5: got %v, want 504, the mechanism is gone", err)
 	}
 	// LoginDisabled beats a send key.
 	expect(send(plain, "disabled@mox.example", disabledKey, "disabled@mox.example"), &smtpclient.Error{Code: smtp.C525AccountDisabled, Secode: smtp.SePol7AccountDisabled13})
+	if err := send(scram, "disabled@mox.example", disabledKey, "disabled@mox.example"); !errors.As(err, &cerr) || cerr.Code != smtp.C525AccountDisabled {
+		t.Fatalf("send key of disabled account over scram: got %v, want 525", err)
+	}
 
 	// The login list names the key's app.
 	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {

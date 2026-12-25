@@ -40,6 +40,11 @@ type SendKey struct {
 	Hash     []byte    `bstore:"nonzero"`        // SHA-256 of the key.
 	Created  time.Time `bstore:"default now"`
 	LastUsed time.Time // Zero until first use. Updated at most once a minute.
+
+	// Check the key with SCRAM. Not set for a key from before they were kept, until it
+	// is next given itself, with PLAIN or LOGIN: the hash is not enough to derive them.
+	SCRAMSHA1   SCRAM
+	SCRAMSHA256 SCRAM
 }
 
 // SendKeyInfo is a send key without its hash, for listing.
@@ -83,8 +88,12 @@ func (a *Account) SendKeyCreate(ctx context.Context, name string) (string, SendK
 		return "", SendKeyInfo{}, fmt.Errorf("generating send key: %v", err)
 	}
 	key := SendKeyPrefix + base64.RawURLEncoding.EncodeToString(buf)
-	sk := SendKey{Name: name, Hash: sendKeyHash(key)}
-	err := a.DB.Write(ctx, func(tx *bstore.Tx) error {
+	scramSHA1, scramSHA256, err := a.deriveSCRAM(ctx, key)
+	if err != nil {
+		return "", SendKeyInfo{}, fmt.Errorf("deriving scram keys: %w", err)
+	}
+	sk := SendKey{Name: name, Hash: sendKeyHash(key), SCRAMSHA1: scramSHA1, SCRAMSHA256: scramSHA256}
+	err = a.DB.Write(ctx, func(tx *bstore.Tx) error {
 		exists, err := bstore.QueryTx[SendKey](tx).FilterNonzero(SendKey{Name: name}).Exists()
 		if err != nil {
 			return fmt.Errorf("checking send key name: %v", err)
@@ -128,6 +137,24 @@ func (a *Account) SendKeyRemove(ctx context.Context, id int64) error {
 	})
 }
 
+// sendKeyUpdate changes the stored send key with the ID of sk with fn, and sets sk
+// to the result. If it was removed, the error is ErrUnknownCredentials.
+func (a *Account) sendKeyUpdate(ctx context.Context, sk *SendKey, fn func(sk *SendKey)) error {
+	err := a.DB.Write(ctx, func(tx *bstore.Tx) error {
+		if err := tx.Get(sk); err != nil {
+			return err
+		}
+		fn(sk)
+		return tx.Update(sk)
+	})
+	if err == bstore.ErrAbsent {
+		return ErrUnknownCredentials
+	} else if err != nil {
+		return fmt.Errorf("updating send key: %v", err)
+	}
+	return nil
+}
+
 // SendKeyCheck returns the send key matching key, or ErrUnknownCredentials.
 func (a *Account) SendKeyCheck(ctx context.Context, key string) (SendKeyInfo, error) {
 	if !IsSendKey(key) {
@@ -146,15 +173,19 @@ func (a *Account) SendKeyCheck(ctx context.Context, key string) (SendKeyInfo, er
 		// database write per message for a timestamp nobody needs to the second.
 		now := time.Now()
 		if now.Sub(sk.LastUsed) >= time.Minute {
-			sk.LastUsed = now
-			err := a.DB.Write(ctx, func(tx *bstore.Tx) error {
-				return tx.Update(&sk)
-			})
-			if err == bstore.ErrAbsent {
-				// Removed while we checked it.
-				return SendKeyInfo{}, ErrUnknownCredentials
-			} else if err != nil {
-				return SendKeyInfo{}, fmt.Errorf("updating send key last use: %v", err)
+			if err := a.sendKeyUpdate(ctx, &sk, func(sk *SendKey) { sk.LastUsed = now }); err != nil {
+				return SendKeyInfo{}, err
+			}
+		}
+		if stale, err := a.scramStale(ctx, sk.SCRAMSHA1, sk.SCRAMSHA256); err != nil {
+			return SendKeyInfo{}, err
+		} else if stale {
+			s1, s256, err := a.deriveSCRAM(ctx, key)
+			if err != nil {
+				return SendKeyInfo{}, err
+			}
+			if err := a.sendKeyUpdate(ctx, &sk, func(sk *SendKey) { sk.SCRAMSHA1, sk.SCRAMSHA256 = s1, s256 }); err != nil {
+				return SendKeyInfo{}, err
 			}
 		}
 		return sk.info(), nil

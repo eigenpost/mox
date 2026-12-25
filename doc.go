@@ -1031,8 +1031,8 @@ sessions; turning it off makes the password work again.
 
 Add a send key, with which software submits messages as the account.
 
-A send key is used as the password with SASL PLAIN or LOGIN on submission, and
-is refused everywhere else. It works for system accounts, whose password is
+A send key is used as the password on submission, with SASL PLAIN, LOGIN or
+SCRAM, and is refused everywhere else. It works for system accounts, whose password is
 refused. Name the app that will hold it, it shows in login attempts. The key is
 printed once and can't be shown again.
 

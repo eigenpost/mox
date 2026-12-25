@@ -2605,6 +2605,14 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 		return fmt.Errorf("generating password hash: %w", err)
 	}
 
+	// Only what checks a password, nothing that can stand in for it: no CRAM-MD5
+	// state, and for SCRAM the keys rather than the salted password. The salts stay
+	// as they were, send keys use them too.
+	scramSHA1, scramSHA256, err := a.deriveSCRAM(context.TODO(), password)
+	if err != nil {
+		return fmt.Errorf("deriving scram keys: %w", err)
+	}
+
 	var changed bool // Not the first password.
 	err = a.DB.Write(context.TODO(), func(tx *bstore.Tx) error {
 		n, err := bstore.QueryTx[Password](tx).Delete()
@@ -2612,21 +2620,7 @@ func (a *Account) SetPassword(log mlog.Log, password string) error {
 			return fmt.Errorf("deleting existing password: %v", err)
 		}
 		changed = n > 0
-		var pw Password
-		pw.Hash = string(hash)
-
-		// Only what checks a password, nothing that can stand in for it: no CRAM-MD5
-		// state, and for SCRAM the keys rather than the salted password.
-		pw.SCRAMSHA1.Salt = scram.MakeRandom()
-		pw.SCRAMSHA1.Iterations = 2 * 4096
-		salted := scram.SaltPassword(sha1.New, password, pw.SCRAMSHA1.Salt, pw.SCRAMSHA1.Iterations)
-		pw.SCRAMSHA1.StoredKey, pw.SCRAMSHA1.ServerKey = scram.Keys(sha1.New, salted)
-
-		pw.SCRAMSHA256.Salt = scram.MakeRandom()
-		pw.SCRAMSHA256.Iterations = 4096
-		salted = scram.SaltPassword(sha256.New, password, pw.SCRAMSHA256.Salt, pw.SCRAMSHA256.Iterations)
-		pw.SCRAMSHA256.StoredKey, pw.SCRAMSHA256.ServerKey = scram.Keys(sha256.New, salted)
-
+		pw := Password{Hash: string(hash), SCRAMSHA1: scramSHA1, SCRAMSHA256: scramSHA256}
 		if err := tx.Insert(&pw); err != nil {
 			return fmt.Errorf("inserting new password: %v", err)
 		}
